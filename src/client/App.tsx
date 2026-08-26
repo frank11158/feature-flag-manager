@@ -2,15 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import type { ConfigValue, ConfigValueType } from "../domain/config";
 import type { EvaluationReason } from "../domain/evaluation";
 import { useApiCollection, type LoadStatus } from "./api";
+import { ConfigDialog } from "./ConfigDialog";
+import type { ConfigSummary } from "./types";
 
 interface Environment { id: string; key: string; name: string; kind: "development" | "staging" | "production" | "custom" }
 interface Service { id: string; key: string; name: string; description: string; ownerTeam: string }
 interface ConfigGroup { id: string; key: string; name: string; description: string }
-interface ConfigSummary {
-  id: string; key: string; name: string; description: string; valueType: ConfigValueType; enabled: boolean;
-  ownerTeam: string; tags: string[]; version: number; updatedAt: string;
-  effective: { enabled: boolean; value: ConfigValue | null; reason: EvaluationReason };
-}
 type EnabledFilter = "all" | "enabled" | "disabled";
 type TypeFilter = "all" | ConfigValueType;
 
@@ -66,6 +63,8 @@ export function App() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [enabledFilter, setEnabledFilter] = useState<EnabledFilter>("all");
+  const [dialogConfig, setDialogConfig] = useState<ConfigSummary | "create" | null>(null);
+  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => { setSearch(""); setTypeFilter("all"); setEnabledFilter("all"); }, [groupId]);
   const filteredConfigs = useMemo(() => {
@@ -112,7 +111,7 @@ export function App() {
         {groups.status === "success" && groups.data.length === 0 && <section className="empty-state"><h1>No config groups yet</h1><p>This service does not contain any config groups.</p></section>}
 
         {groups.data.length > 0 && group && <>
-          <section className="page-heading" aria-labelledby="configs-heading"><div><p className="eyebrow">{service?.key}</p><h1 id="configs-heading">{group.name}</h1><p>{group.description || "Typed configuration values for this service."}</p></div><span className="count-pill" aria-live="polite">{filteredConfigs.length} {filteredConfigs.length === 1 ? "config" : "configs"}</span></section>
+          <section className="page-heading" aria-labelledby="configs-heading"><div><p className="eyebrow">{service?.key}</p><h1 id="configs-heading">{group.name}</h1><p>{group.description || "Typed configuration values for this service."}</p></div><div className="heading-actions"><span className="count-pill" aria-live="polite">{filteredConfigs.length} {filteredConfigs.length === 1 ? "config" : "configs"}</span><button className="primary-button" type="button" onClick={() => setDialogConfig("create")}>Create config</button></div></section>
           <nav className="group-tabs" aria-label="Config groups">{groups.data.map((item) => <button key={item.id} type="button" aria-current={item.id === groupId ? "page" : undefined} className={item.id === groupId ? "active" : ""} onClick={() => setGroupId(item.id)}>{item.name}</button>)}</nav>
           <section className="config-card" aria-label="Configuration entries">
             <form className="filters" role="search" onSubmit={(event) => event.preventDefault()}>
@@ -125,7 +124,7 @@ export function App() {
             {configs.status === "success" && configs.data.length === 0 && <div className="empty-state"><h2>No configs yet</h2><p>This group is ready for its first configuration entry.</p></div>}
             {configs.status === "success" && configs.data.length > 0 && filteredConfigs.length === 0 && <div className="empty-state"><h2>No matching configs</h2><p>Try a different search term or clear one of the filters.</p></div>}
             {filteredConfigs.length > 0 && <div className="table-scroll"><table><caption className="sr-only">Configurations in {group.name}</caption><thead><tr><th scope="col">Config</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Effective value</th><th scope="col">Source</th><th scope="col">Owner</th><th scope="col">Version</th><th scope="col">Updated</th></tr></thead><tbody>{filteredConfigs.map((config) => <tr key={config.id}>
-              <th scope="row"><span className="config-key">{config.key}</span><span className="config-description">{config.description || config.name}</span></th>
+              <th scope="row"><button className="config-link" type="button" onClick={() => setDialogConfig(config)}><span className="config-key">{config.key}</span><span className="config-description">{config.description || config.name}</span></button></th>
               <td data-label="Type"><span className={`type-badge type-${config.valueType}`}>{config.valueType}</span></td>
               <td data-label="Status"><span className={config.enabled ? "status enabled" : "status disabled"}><span aria-hidden="true" />{config.enabled ? "Enabled" : "Disabled"}</span></td>
               <td data-label="Effective value"><code title={displayValue(config.effective.value, config.effective.reason)}>{displayValue(config.effective.value, config.effective.reason)}</code></td>
@@ -135,5 +134,7 @@ export function App() {
         </>}
       </main>
     </div>
+    <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
+    {dialogConfig && groupId && <ConfigDialog key={dialogConfig === "create" ? `create-${groupId}` : `${dialogConfig.id}-${dialogConfig.version}`} config={dialogConfig === "create" ? undefined : dialogConfig} groupId={groupId} production={environment?.kind === "production"} onClose={() => setDialogConfig(null)} onSaved={(message) => { setDialogConfig(null); setAnnouncement(""); configs.retry(); requestAnimationFrame(() => { setAnnouncement(message); document.getElementById("main-content")?.focus(); }); }} />}
   </div>;
 }

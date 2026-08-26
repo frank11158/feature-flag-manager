@@ -3,6 +3,33 @@ import { useCallback, useEffect, useState } from "react";
 type ApiEnvelope = { data?: Record<string, unknown>; error?: { message?: unknown }; requestId?: unknown };
 export type LoadStatus = "idle" | "loading" | "success" | "error";
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly fieldErrors: Record<string, string[]> = {},
+  ) { super(message); this.name = "ApiError"; }
+}
+
+export async function requestApi(url: string, init: RequestInit): Promise<void> {
+  let response: Response;
+  try { response = await fetch(url, { ...init, headers: { Accept: "application/json", "Content-Type": "application/json", ...init.headers } }); }
+  catch { throw new ApiError("Could not reach the configuration service. Check that the API is running.", 0); }
+  let envelope: { error?: { code?: unknown; message?: unknown; fieldErrors?: unknown }; requestId?: unknown } = {};
+  try { envelope = await response.json() as typeof envelope; } catch { /* handled by status */ }
+  if (response.ok) return;
+  const requestId = typeof envelope.requestId === "string" ? ` Request ID: ${envelope.requestId}` : "";
+  const stale = envelope.error?.code === "STALE_VERSION";
+  const fallback = stale ? "This config changed since you opened it. Close and reopen the editor, then try again." : `Request failed with status ${response.status}.`;
+  const message = stale ? fallback : typeof envelope.error?.message === "string" ? envelope.error.message : fallback;
+  const rawFields = envelope.error?.fieldErrors;
+  const fieldErrors: Record<string, string[]> = {};
+  if (rawFields && typeof rawFields === "object") {
+    for (const [key, value] of Object.entries(rawFields)) if (Array.isArray(value) && value.every((item) => typeof item === "string")) fieldErrors[key] = value;
+  }
+  throw new ApiError(`${message}${requestId}`, response.status, fieldErrors);
+}
+
 async function fetchCollection<T>(url: string, key: string, signal: AbortSignal): Promise<T[]> {
   let response: Response;
   try {
@@ -30,7 +57,7 @@ export function useApiCollection<T>(url: string | null, key: string) {
   const [error, setError] = useState<string | null>(null);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const retry = useCallback(() => { setData([]); setError(null); setStatus(url ? "loading" : "idle"); setLoadedUrl(null); setAttempt((value) => value + 1); }, [url]);
   useEffect(() => {
     if (!url) { setData([]); setStatus("idle"); setError(null); setLoadedUrl(null); return; }
     const controller = new AbortController();
