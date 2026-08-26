@@ -22,9 +22,9 @@ export function seedDatabase(database: AppDatabase): void {
   migrate(database);
   const client = database.$client;
   client.transaction(() => {
-    for (const [environmentId, key, name] of environments) {
-      const sortOrder = key === "development" ? 1 : key === "staging" ? 2 : 3;
-      client.prepare("INSERT OR IGNORE INTO environments (id, environment_key, name, kind, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(environmentId, key, name, key, sortOrder, CREATED_AT);
+    for (const [environmentId, environmentKey, name] of environments) {
+      const sortOrder = environmentKey === "development" ? 1 : environmentKey === "staging" ? 2 : 3;
+      client.prepare("INSERT OR IGNORE INTO environments (id, environment_key, name, kind, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(environmentId, environmentKey, name, environmentKey, sortOrder, CREATED_AT);
       for (const [suffix, serviceKey, serviceName] of services) client.prepare("INSERT OR IGNORE INTO services (id, environment_id, service_key, name, description, owner_team, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(`${environmentId}-${suffix}`, environmentId, serviceKey, serviceName, `${serviceName} configuration consumer.`, suffix, CREATED_AT);
       const groups = [
         [`${environmentId}-checkout-release`, `${environmentId}-checkout`, "release-flags", "Release Flags", "Checkout experiences and releases"],
@@ -32,13 +32,14 @@ export function seedDatabase(database: AppDatabase): void {
         [`${environmentId}-notification-delivery`, `${environmentId}-notification`, "delivery-flags", "Delivery Flags", "Notification delivery settings"],
       ] as const;
       for (const item of groups) client.prepare("INSERT OR IGNORE INTO config_groups (id, service_id, group_key, name, description, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(...item, CREATED_AT);
-      for (const [suffix, groupKey, key, configName, type, enabled, value, offValue, owner, tags] of configs) {
+      for (const [suffix, groupKey, configKey, configName, type, enabled, value, offValue, owner, tags] of configs) {
         const service = groupKey === "delivery-flags" ? "notification" : "checkout";
         const group = groupKey === "release-flags" ? "release" : groupKey === "delivery-flags" ? "delivery" : "limits";
         const id = `${environmentId}-${suffix}`;
-        client.prepare("INSERT OR IGNORE INTO configs (id, group_id, config_key, name, description, value_type, enabled, value_json, off_value_json, owner_team, tags_json, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)").run(id, `${environmentId}-${service}-${group}`, key, configName, `${configName} configuration.`, type, enabled ? 1 : 0, serializeValue(type, value), serializeValue(type, offValue), owner, serializeTags(tags), CREATED_AT, CREATED_AT);
+        client.prepare("INSERT OR IGNORE INTO configs (id, group_id, config_key, name, description, value_type, enabled, value_json, off_value_json, owner_team, tags_json, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)").run(id, `${environmentId}-${service}-${group}`, configKey, configName, `${configName} configuration.`, type, enabled ? 1 : 0, serializeValue(type, value), serializeValue(type, offValue), owner, serializeTags(tags), CREATED_AT, CREATED_AT);
         const row = client.prepare("SELECT * FROM configs WHERE id=?").get(id);
-        client.prepare("INSERT OR IGNORE INTO config_revisions (id, config_id, revision, action, actor, request_id, scope_json, before_json, after_json, created_at) VALUES (?, ?, 1, 'CONFIG_CREATED', 'seed', 'seed-initial', ?, NULL, ?, ?)").run(`revision-${id}-1`, id, JSON.stringify({ type: "config", key }), JSON.stringify({ config: row, overrides: [] }), CREATED_AT);
+        const configPath = `${environmentKey}/${service === "notification" ? "notification-service" : "checkout-service"}/${groupKey}/${configKey}`;
+        client.prepare("INSERT OR IGNORE INTO config_revisions (id, config_id, revision, action, actor, request_id, path, scope_json, before_json, after_json, created_at) VALUES (?, ?, 1, 'CONFIG_CREATED', 'seed', 'seed-initial', ?, ?, NULL, ?, ?)").run(`revision-${id}-1`, id, configPath, JSON.stringify({ type: "config", key: configKey }), JSON.stringify({ config: row, overrides: [] }), CREATED_AT);
       }
     }
     const seededOverrides = [
@@ -53,7 +54,7 @@ export function seedDatabase(database: AppDatabase): void {
     const id = "env-production-new-checkout-enabled";
     const record = client.prepare("SELECT * FROM configs WHERE id=?").get(id);
     const overrides = client.prepare("SELECT * FROM config_overrides WHERE config_id=? ORDER BY scope_type, scope_key").all(id);
-    client.prepare("INSERT OR IGNORE INTO config_revisions (id, config_id, revision, action, actor, request_id, scope_json, before_json, after_json, created_at) VALUES (?, ?, 2, 'OVERRIDES_SEEDED', 'seed', 'seed-overrides', ?, ?, ?, ?)").run(`revision-${id}-2`, id, JSON.stringify({ type: "seed", key: "overrides" }), JSON.stringify({ config: record, overrides: [] }), JSON.stringify({ config: { ...(record as object), version: 2 }, overrides }), CREATED_AT);
+    client.prepare("INSERT OR IGNORE INTO config_revisions (id, config_id, revision, action, actor, request_id, path, scope_json, before_json, after_json, created_at) VALUES (?, ?, 2, 'OVERRIDES_SEEDED', 'seed', 'seed-overrides', ?, ?, ?, ?, ?)").run(`revision-${id}-2`, id, "production/checkout-service/release-flags/new-checkout-enabled", JSON.stringify({ type: "seed", key: "overrides" }), JSON.stringify({ config: record, overrides: [] }), JSON.stringify({ config: { ...(record as object), version: 2 }, overrides }), CREATED_AT);
     client.prepare("UPDATE configs SET version=2 WHERE id=? AND version=1").run(id);
   })();
 }

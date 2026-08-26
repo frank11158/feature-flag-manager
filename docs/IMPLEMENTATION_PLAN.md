@@ -1,5 +1,7 @@
 # Feature Flag Manager Implementation Plan
 
+> **Project status:** The MVP described here is implemented. This document is preserved as the original planning artifact; the finished application uses React + Vite + Express rather than the initially proposed Next.js stack. See the repository README for the authoritative setup, feature, and verification instructions.
+
 ## 1. Purpose
 
 Build a small, maintainable feature flag and typed configuration manager for the prescreen project. The first iteration should demonstrate thoughtful product design, deterministic configuration resolution, validation, accessibility, observability, and clear engineering tradeoffs without attempting to reproduce a commercial feature-management platform.
@@ -637,4 +639,3 @@ The initial submission is complete when a reviewer can:
 - Understand validation and error messages.
 - Run the evaluator tests successfully.
 - Read clearly documented assumptions, tradeoffs, and future work.
-

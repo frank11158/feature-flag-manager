@@ -70,7 +70,7 @@ describe("feature flag API", () => {
       expect(response.body.data.path).toBe(`development/checkout-service/release-flags/${key}`);
       expect(response.body.data.effective.value).toEqual(value);
       const revisions = await request(app).get(`/api/configs/${response.body.data.id}/revisions`);
-      expect(revisions.body.data.revisions[0]).toMatchObject({ revision: 1, action: "CONFIG_CREATED", requestId: `create-${key}` });
+      expect(revisions.body.data.revisions[0]).toMatchObject({ revision: 1, action: "CONFIG_CREATED", requestId: `create-${key}`, path: `development/checkout-service/release-flags/${key}` });
     }
     const filtered = await request(app).get(`/api/config-groups/${developmentGroupId}/configs?type=string&q=lay&enabled=true`);
     expect(filtered.body.data.configs.map((item: { key: string }) => item.key)).toEqual(["layout"]);
@@ -135,6 +135,18 @@ describe("feature flag API", () => {
     const removed = await request(app).delete(`/api/configs/${config.id}/overrides/${tenant.body.data.override.id}?expectedConfigVersion=3&expectedOverrideVersion=1`);
     expect(removed.status).toBe(200);
     expect(removed.body.data.config.version).toBe(4);
+    const path = "development/checkout-service/release-flags/precedence";
+    expect(logger.entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event: "override.updated", configId: config.id, path, scopeType: "team" }),
+      expect.objectContaining({ event: "override.updated", configId: config.id, path, scopeType: "tenant" }),
+      expect.objectContaining({ event: "override.deleted", configId: config.id, path, scopeType: "tenant" }),
+    ]));
+    const revisions = await request(app).get(`/api/configs/${config.id}/revisions`);
+    expect(revisions.body.data.revisions.slice(0, 3)).toEqual([
+      expect.objectContaining({ action: "OVERRIDE_DELETED", path }),
+      expect.objectContaining({ action: "OVERRIDE_CREATED", path }),
+      expect.objectContaining({ action: "OVERRIDE_CREATED", path }),
+    ]);
   });
 
   it("returns safe envelopes for malformed, oversized, missing, and corrupt data", async () => {

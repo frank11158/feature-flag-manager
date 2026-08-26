@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError, type ZodType } from "zod";
+import { formatConfigPath } from "../domain/config.js";
 import type { AppDatabase } from "./db/database.js";
 import { type Logger, consoleLogger } from "./logging/logger.js";
 import { RepositoryError } from "./repositories/index.js";
@@ -83,7 +84,7 @@ export function createApp({ database, logger = consoleLogger }: CreateAppOptions
     service.ensureGroupProductionConfirmed(groupId, confirmed(request));
     const body = parse(createConfigSchema, request.body);
     const created = service.repositories.configs.create({ groupId, key: body.key, name: body.name, description: body.description, valueType: body.valueType, enabled: body.enabled, value: body.value, offValue: body.offValue, ownerTeam: body.ownerTeam, tags: body.tags }, context(request));
-    logger.info({ event: "config.created", requestId: identified(request).requestId, configId: created.id, path: service.path(created), version: created.version });
+    logger.info({ event: "config.created", requestId: identified(request).requestId, configId: created.id, path: formatConfigPath(service.path(created)), version: created.version });
     response.location(`/api/configs/${created.id}`);
     ok(response, service.configDto(created, true), 201);
   });
@@ -106,7 +107,7 @@ export function createApp({ database, logger = consoleLogger }: CreateAppOptions
       void result;
     }
     const updated = service.repositories.configs.update(configId, body, context(request));
-    logger.info({ event: "config.updated", requestId: identified(request).requestId, configId, path: service.path(updated), version: updated.version });
+    logger.info({ event: "config.updated", requestId: identified(request).requestId, configId, path: formatConfigPath(service.path(updated)), version: updated.version });
     ok(response, service.configDto(updated, true));
   });
 
@@ -136,7 +137,7 @@ export function createApp({ database, logger = consoleLogger }: CreateAppOptions
       expectedConfigVersion: body.expectedConfigVersion, expectedVersion: body.expectedOverrideVersion ?? undefined,
     }, context(request));
     const updated = service.repositories.configs.get(configId)!;
-    logger.info({ event: "override.updated", requestId: identified(request).requestId, configId, scopeType: body.scopeType, version: updated.version });
+    logger.info({ event: "override.updated", requestId: identified(request).requestId, configId, path: formatConfigPath(service.path(updated)), scopeType: body.scopeType, version: updated.version });
     ok(response, { config: service.configDto(updated, true), override }, existing ? 200 : 201);
   });
 
@@ -151,7 +152,7 @@ export function createApp({ database, logger = consoleLogger }: CreateAppOptions
     if (!override) throw new RepositoryError("NOT_FOUND", "Override was not found.");
     service.repositories.overrides.remove(configId, override.scopeType, override.scopeKey, context(request), query.expectedOverrideVersion, query.expectedConfigVersion);
     const updated = service.repositories.configs.get(configId)!;
-    logger.info({ event: "override.deleted", requestId: identified(request).requestId, configId, scopeType: override.scopeType, version: updated.version });
+    logger.info({ event: "override.deleted", requestId: identified(request).requestId, configId, path: formatConfigPath(service.path(updated)), scopeType: override.scopeType, version: updated.version });
     ok(response, { config: service.configDto(updated, true), deletedOverrideId: overrideId });
   });
 

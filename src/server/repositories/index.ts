@@ -33,7 +33,7 @@ export interface OverrideRecord {
 }
 export interface RevisionRecord {
   id: string; configId: string; revision: number; configVersion: number; action: string; actor: string;
-  requestId: string; scope: unknown; before: unknown; after: unknown; snapshot: unknown; createdAt: string;
+  requestId: string; path: string; scope: unknown; before: unknown; after: unknown; snapshot: unknown; createdAt: string;
 }
 export interface MutationContext { actor: string; requestId: string }
 
@@ -118,7 +118,7 @@ function revision(row: SqlRow): RevisionRecord {
     const before: unknown = row.before_json == null ? null : JSON.parse(String(row.before_json));
     const after: unknown = row.after_json == null ? null : JSON.parse(String(row.after_json));
     const number = Number(row.revision);
-    return { id: String(row.id), configId: String(row.config_id), revision: number, configVersion: number, action: String(row.action), actor: String(row.actor), requestId: String(row.request_id), scope, before, after, snapshot: after, createdAt: String(row.created_at) };
+    return { id: String(row.id), configId: String(row.config_id), revision: number, configVersion: number, action: String(row.action), actor: String(row.actor), requestId: String(row.request_id), path: String(row.path), scope, before, after, snapshot: after, createdAt: String(row.created_at) };
   } catch { throw new RepositoryError("CORRUPT_DATA", "Stored revision snapshot is invalid."); }
 }
 
@@ -148,10 +148,19 @@ export function createRepositories(database: AppDatabase) {
     return result;
   };
   const state = (record: ConfigRecord) => ({ config: record, overrides: all("SELECT * FROM config_overrides WHERE config_id = ? ORDER BY scope_type, scope_key", record.id).map((row) => override(row, record.valueType)) });
+  const configPath = (record: ConfigRecord): string => {
+    const row = one(`SELECT environments.environment_key, services.service_key, config_groups.group_key
+      FROM config_groups
+      JOIN services ON services.id = config_groups.service_id
+      JOIN environments ON environments.id = services.environment_id
+      WHERE config_groups.id = ?`, record.groupId);
+    if (!row) throw new RepositoryError("NOT_FOUND", "Configuration hierarchy was not found.");
+    return `${String(row.environment_key)}/${String(row.service_key)}/${String(row.group_key)}/${record.key}`;
+  };
   const appendRevision = (record: ConfigRecord, action: string, context: MutationContext, before: unknown, scope: unknown = { type: "config", key: record.key }): void => {
     const overrides = state(record).overrides;
-    client.prepare("INSERT INTO config_revisions (id, config_id, revision, action, actor, request_id, scope_json, before_json, after_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(randomUUID(), record.id, record.version, action, requiredText(context.actor, "actor"), requiredText(context.requestId, "requestId"), JSON.stringify(scope), before == null ? null : JSON.stringify(before), JSON.stringify({ config: record, overrides }), now());
+    client.prepare("INSERT INTO config_revisions (id, config_id, revision, action, actor, request_id, path, scope_json, before_json, after_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(randomUUID(), record.id, record.version, action, requiredText(context.actor, "actor"), requiredText(context.requestId, "requestId"), configPath(record), JSON.stringify(scope), before == null ? null : JSON.stringify(before), JSON.stringify({ config: record, overrides }), now());
   };
   const bumpConfig = (id: string, expectedVersion?: number): ConfigRecord => {
     const before = mustConfig(id);

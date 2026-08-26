@@ -1,10 +1,6 @@
 # Feature Flag Manager
 
-A small TypeScript application for managing feature flags and typed service configuration through an environment-first hierarchy.
-
-> **Project status:** Planning is complete; application scaffolding and implementation are the next step. The commands below describe the intended developer workflow and will be finalized when the code is added.
-
-## Product model
+A complete TypeScript control-plane demo for managing feature flags and typed service configuration through an environment-first hierarchy.
 
 ```text
 Environment
@@ -13,97 +9,130 @@ Environment
         └── Config Entries (feature flags and typed configs)
 ```
 
-Example config path:
+The application supports the full workflow from browsing seeded configuration to creating and editing typed entries, applying scoped overrides, explaining effective values, and reviewing append-only revision history. The original product and engineering plan remains in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md), and the prescreen brief is included as `Interview Prescreen Project.doc`.
+
+## Technology and architecture
+
+- React 18 and Vite for the browser application
+- Express for the JSON API and production static-file server
+- TypeScript shared by the client, API, and domain modules
+- SQLite through `better-sqlite3`, with Drizzle ORM schema types
+- Zod validation at HTTP boundaries
+- Vitest and Supertest for unit, persistence, and API integration tests
+- Plain, responsive CSS with no runtime component library
+
+The browser uses the API rather than accessing persistence directly:
 
 ```text
-production/checkout-service/release-flags/new-checkout-enabled
+React UI → Express routes → application service → repositories → SQLite
+                         ↘ pure evaluation engine
 ```
 
-The first iteration focuses on a complete workflow: navigate the hierarchy, create a typed config, enable or disable it, apply an optional scoped override, preview its effective value, and inspect its revision history.
+The evaluator in `src/domain/evaluation.ts` is side-effect free and independent of React, Express, and SQLite. Database mutations and their audit revisions execute in the same SQLite transaction.
 
-See [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for the detailed product and engineering plan.
+React + Vite + Express was chosen instead of the Next.js stack proposed in the original plan. It works with the supported Node versions, keeps the client/server boundary explicit, and produces a single production server without adding framework-specific runtime behavior.
 
-## Planned features
+## Prerequisites
 
-- Environment-first navigation
-- Services and named config groups
-- Boolean, string, integer, number, and JSON values
-- Enable, disable, and inherit semantics
-- Team and tenant overrides
-- Deterministic resolution with an explanation of the matched scope
-- Version and audit history
-- Structured diagnostic logging with request IDs
-- Accessible forms and keyboard navigation
-- Seeded demonstration data
-
-## Proposed technology
-
-- TypeScript
-- Next.js and React
-- SQLite with Drizzle ORM
-- Zod validation
-- Vitest
-- Tailwind CSS or CSS modules
-
-The application will use one TypeScript codebase for the user interface, API, and domain logic. The evaluation engine will remain a pure module so its precedence and type behavior can be tested independently.
-
-## Intended local setup
-
-Prerequisites:
-
-- A current Node.js LTS release
+- Node.js `>=18.14 <19` or `>=20` (Node.js 20 or newer LTS is recommended)
 - npm
 
-Once the application has been scaffolded:
+`better-sqlite3` is a native dependency. On a platform without a matching prebuilt binary, installation may also require the platform's C/C++ build toolchain and Python.
+
+## Install and run locally
+
+From the repository root:
 
 ```bash
-npm install
+npm ci
 npm run db:migrate
 npm run db:seed
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open [http://localhost:3000](http://localhost:3000). Vite serves the UI on port `3000` and proxies `/api` to the Express development server on port `3001`.
 
-Planned verification commands:
+Migration and seed commands are safe to rerun. By default, data is stored at `data/feature-flags.sqlite`. Set `FEATURE_FLAG_DB_PATH` (or `DATABASE_PATH`) to use another SQLite path.
+
+To reset the demo completely, stop the application, remove the local database and its SQLite sidecar files, then rerun migration and seed. Those generated database files are ignored by Git.
+
+## Production build and start
+
+```bash
+npm ci
+npm run db:migrate
+npm run db:seed
+npm run build
+npm start
+```
+
+Open [http://localhost:3001](http://localhost:3001). The start script sets production mode so Express serves the built Vite assets and the API from the same port. Set `PORT` to choose a different port, and run `npm run build` before `npm start`.
+
+## Verification
+
+Run the full local verification suite:
 
 ```bash
 npm test
 npm run lint
+npm run typecheck
 npm run build
 ```
 
-These commands are design targets, not yet implemented scripts.
+For test-driven development, `npm run test:watch` runs Vitest in watch mode.
 
-## Configuration semantics
+## Feature tour
 
-Each config has:
+The seed creates Development, Staging, and Production environments with Checkout and Notification services, Release Flags, Limits, and Delivery Flags groups, and examples of every supported type. It also includes team and tenant overrides that demonstrate precedence.
 
-- A fixed value type
-- An enabled state
-- A configured value
-- An off value
-- A monotonically increasing version
+The primary workflow is:
 
-Planned override precedence is:
+1. Select an environment, service, and config group.
+2. Search configs or filter them by type and enabled state.
+3. Inspect configured/effective values, source, owner, version, and update time.
+4. Create a Boolean, string, integer, number, or JSON config.
+5. Edit its metadata, configured value, off value, enabled state, or archive status.
+6. Open config details to add, update, or delete team and tenant overrides.
+7. Preview evaluation for optional team and tenant keys and inspect the matched scope and resolution reason.
+8. Review the append-only timeline with actor, scope, before/after snapshots, version, and request ID.
+
+Archived configs are hidden from the default list rather than deleted. The API can include them with `?status=archived`.
+
+## Configuration and evaluation semantics
+
+Every config owns an immutable value type, enabled state, configured value, off value, and monotonically increasing version. Supported types are:
+
+| Type | Rules |
+| --- | --- |
+| Boolean | A JSON Boolean; strings such as `"true"` are not coerced |
+| String | A string, including an explicit empty string |
+| Integer | A finite whole number |
+| Number | A finite number |
+| JSON | JSON-compatible, acyclic data no larger than 64 KiB when serialized |
+
+Values are validated when written and decoded/validated when read. `false`, `0`, and `""` are explicit values, not missing data. A config's type cannot be changed after creation.
+
+Evaluation selects the most specific matching record:
 
 ```text
-tenant override
-        ↓
-team override
-        ↓
-config value in the selected environment
-        ↓
-off value when disabled
+tenant override → team override → environment-owned config
 ```
 
-An absent override means inherit. Values such as `false`, `0`, and `""` remain valid explicit values.
+- An absent override means inherit and evaluation continues to the next level.
+- An enabled selected record returns its typed value.
+- A disabled selected record returns the config's typed off value.
+- A tenant override wins over a matching team override.
+- Environments never inherit from one another.
+- Invalid stored data produces a safe disabled result using a valid off value when possible; raw invalid data is never returned.
 
-Environments do not silently inherit from one another. Development, staging, and production each own their configuration and revision history. A later promotion workflow can explicitly compare and copy revisions between environments.
+Evaluation responses include the config path, enabled state, effective value, type, reason, matched scope, revision, and a safe error detail when applicable. The list view evaluates the environment-owned config; enter scope keys in the detail view to preview overrides.
 
-## Planned API surface
+## API
+
+All responses are JSON envelopes containing `data` or `error` plus a `requestId`. The server accepts a valid incoming `X-Request-Id` or generates one and returns it in both the response body and `X-Request-Id` header.
 
 ```text
+GET    /api/health
 GET    /api/environments
 GET    /api/environments/:environmentId/services
 GET    /api/services/:serviceId/config-groups
@@ -120,39 +149,66 @@ DELETE /api/configs/:configId/overrides/:overrideId
 POST   /api/evaluations
 ```
 
-Every mutation will be validated at the API boundary. Config changes and their audit revisions will be written in the same database transaction.
+Config listing supports `q`, `type`, `enabled=true|false`, and `status=active|archived`. Revision listing supports `limit` and `beforeRevision` cursor pagination.
 
-## Initial assumptions
+Mutations reject unknown or incorrectly typed fields and return field-level validation errors. Config updates and override mutations require expected version values; stale versions and duplicate keys return `409`. Missing resources return `404`, oversized request bodies return `413`, and database details are not exposed to clients.
 
-- This is a control-plane demonstration, not a production data plane.
-- A single demo operator is sufficient for the first iteration.
-- Authentication and RBAC are intentionally out of scope.
-- SQLite is appropriate for a local, single-process prescreen application.
-- Team and tenant identifiers are seeded or entered as simple keys.
-- Config value types cannot be changed after creation.
-- Config values must not contain credentials or other secrets.
-- Production receives a stronger warning and confirmation treatment.
+## Production safeguards
 
-## Intentional tradeoffs
+Production has a persistent warning in the UI. Every production mutation requires an explicit confirmation checkbox, and the API independently requires `X-Confirm-Production: true`. Optimistic concurrency prevents an editor from silently overwriting a newer config or override version. Configs are archived rather than permanently deleted.
 
-- **Single application:** Easier to run and review than separate frontend and backend services.
-- **SQLite:** Provides real persistence and transactions without deployment overhead, but it is not the final distributed control-plane store.
-- **Explicit overrides:** Easy to explain and test; arbitrary rules and percentage rollouts are deferred.
-- **Evaluation preview:** Demonstrates resolution behavior without claiming to provide a production SDK.
-- **Snapshot revisions:** Before/after state is straightforward to inspect; storage optimization and external immutable audit retention are future concerns.
+These safeguards reduce accidental changes but are not authorization. The application is a local demonstration with one fixed audit actor (`demo-user`), no authentication, no RBAC, no CSRF protection, and no approval workflow. Do not expose it to an untrusted network or store credentials, tokens, personal data, or other secrets in configs.
+
+## Accessibility
+
+The UI uses semantic headings, navigation, forms, tables, lists, buttons, and native modal dialogs. Inputs have visible labels and associated validation messages; status is expressed in text as well as color; focus styles remain visible; dialogs restore focus; failed validation moves focus to the first invalid field; and save/evaluation outcomes use live regions. Loading, empty, and error states are explicit and retryable. The primary workflow is keyboard-operable.
+
+On smaller screens, navigation and forms reflow while the wide data table remains available through a contained horizontal scroller. Automated browser accessibility scanning is not included, so a keyboard and screen-reader smoke test remains part of release verification.
+
+## Observability and audit history
+
+The server writes structured JSON logs for request completion, validation rejection, config and override mutations, evaluation failure, database failure, and startup. Completion logs include method, path, status, duration, and request ID. Evaluation context attributes are intentionally not logged to avoid leaking tenant identifiers or creating unbounded telemetry dimensions.
+
+Every create, edit, enable, disable, archive, override upsert, and override deletion appends a revision in the same database transaction as the mutation. Revisions capture the fixed demo actor, action, time, scope, before/after state, version, and request ID.
+
+## Test strategy
+
+The Vitest suite covers:
+
+- Pure evaluation precedence, inheritance, disabled behavior, falsy values, type mismatch, and safe failure behavior
+- Strict validation for all five types, finite numbers, whole integers, JSON structure, cycles, and the 64 KiB limit
+- SQLite schema constraints, uniqueness, serialization, transactions, monotonically increasing versions, and append-only revisions
+- API hierarchy and filters, response/request IDs, every value type, duplicate and invalid input, production confirmation, optimistic concurrency, override ownership/precedence/deletion, safe error envelopes, and corrupt stored data
+
+UI behavior is currently verified with typechecking, linting, production builds, and manual browser smoke checks. End-to-end browser tests are a known next step.
+
+## Assumptions
+
+- This is a control-plane demonstration, not a low-latency production evaluation data plane.
+- One local process and one SQLite database are sufficient for the expected use.
+- A single documented operator is sufficient; team and tenant scopes are normalized string keys rather than records in separate identity tables.
+- Environments own independent config records and revision histories.
+- Config value types are immutable; a type change should use a new key or a controlled migration.
+- Override deletion represents “inherit” at that scope.
+- Config data is non-secret.
+
+## Intentional tradeoffs and known constraints
+
+- **Single deployable application:** React and Express share domain types and one production origin, which is simple to run and review; the UI and API are not independently deployable here.
+- **SQLite:** Provides persistence, constraints, WAL mode, and real transactions with minimal setup; it is not a distributed or multi-region store.
+- **Synchronous database driver:** `better-sqlite3` keeps transaction behavior straightforward for a small local service, but long operations would block the Node.js process.
+- **Explicit overrides:** Exact team/tenant keys are easy to explain and test; percentage rollouts, arbitrary rules, and reusable segments are deliberately deferred.
+- **Snapshot revisions:** Complete before/after state is easy to inspect but uses more storage than diffs and is not an externally immutable audit system.
+- **Evaluation preview:** Demonstrates deterministic resolution but is not a cached SDK, OpenFeature provider, or highly available runtime endpoint.
+- **No automated dependency/security gate:** Dependencies are lockfile-pinned, but this submission does not include CI, automated `npm audit`, dependency updates, authentication, or network hardening. A production deployment would add those controls and threat-model the API first.
 
 ## If there were another day
 
-- Add deterministic percentage rollouts and reusable targeting segments.
-- Add authentication, environment-scoped RBAC, and production approvals.
-- Implement typed environment comparison and promotion.
-- Add optimistic-concurrency conflict handling throughout the UI.
-- Provide rollback from a prior revision.
-- Build an OpenFeature-compatible provider and cached runtime API.
-- Add streaming updates with polling and last-known-good fallbacks.
-- Export bounded evaluation metrics without leaking sensitive context.
-- Add integration and browser-level accessibility tests.
-
-## Prescreen source
-
-The original exercise is included as `Interview Prescreen Project.doc`. It requests a TypeScript implementation and prioritizes thoughtful UX, API design, accessibility, maintainability, validation, observability, documentation, and explicit engineering tradeoffs.
+- Add Playwright end-to-end tests and automated accessibility checks.
+- Add authentication, environment-scoped RBAC, CSRF protection, and production approval policies.
+- Add deterministic percentage rollouts, targeting rules, reusable segments, and scheduled changes.
+- Implement typed environment comparison, promotion, and rollback.
+- Add a required change reason or ticket reference and external immutable audit export.
+- Build an OpenFeature-compatible provider with cached snapshots, streaming updates, polling fallback, and last-known-good behavior.
+- Add bounded evaluation metrics and tracing without leaking sensitive context.
+- Add formal schema migration versioning, backup/restore guidance, rate limits, and operational health/readiness checks.

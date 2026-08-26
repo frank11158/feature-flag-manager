@@ -118,6 +118,7 @@ export const configRevisions = sqliteTable(
     action: text("action").notNull(),
     actor: text("actor").notNull(),
     requestId: text("request_id").notNull(),
+    path: text("path").notNull().default(""),
     scopeJson: text("scope_json").notNull(),
     beforeJson: text("before_json"),
     afterJson: text("after_json"),

@@ -11,7 +11,7 @@
     "dev:server": "tsx watch src/server/index.ts",
     "dev:web": "vite",
     "build": "tsc -p tsconfig.server.json && vite build",
-    "start": "node dist-server/src/server/index.js",
+    "start": "NODE_ENV=production node dist-server/src/server/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint . --max-warnings=0",

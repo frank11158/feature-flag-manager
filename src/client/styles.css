@@ -176,7 +176,7 @@ td code { max-width: 190px; padding: 4px 7px; display: block; overflow: hidden; 
 .timeline-card dd { margin: 1px 0 0; overflow: hidden; color: #55635a; font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 900px) {
-  .workspace { grid-template-columns: 1fr; }
+  .workspace { grid-template-columns: minmax(0,1fr); }
   .service-panel { padding: 18px 20px; border-right: 0; border-bottom: 1px solid var(--line); }
   .panel-heading { padding: 0 0 10px; }
   .service-list { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 3px; }
