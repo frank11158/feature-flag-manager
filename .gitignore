@@ -3,7 +3,8 @@ dist/
 dist-server/
 data/*.db
 data/*.db-*
+data/*.sqlite
+data/*.sqlite-*
 .DS_Store
 coverage/
 *.log
-
