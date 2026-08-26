@@ -1,0 +1,23 @@
+:root {
+  color: #17211b;
+  background: #eef2ed;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+
+button, input, select, textarea { font: inherit; }
+
+:focus-visible { outline: 3px solid #276749; outline-offset: 3px; }
+
+.shell { width: min(1120px, calc(100% - 32px)); margin: 0 auto; padding: 64px 0; }
+.hero { margin-bottom: 32px; }
+.hero h1 { margin: 4px 0 8px; font-size: clamp(2.25rem, 6vw, 4.5rem); line-height: 1; letter-spacing: -0.055em; }
+.hero p { color: #4b5c51; font-size: 1.1rem; }
+.eyebrow { color: #276749 !important; font-size: .78rem !important; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.card { padding: 28px; border: 1px solid #ccd5cc; border-radius: 18px; background: #fff; box-shadow: 0 12px 40px rgba(28, 48, 36, .08); }
+.card h2 { margin-top: 0; }
+
