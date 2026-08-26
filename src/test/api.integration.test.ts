@@ -1,0 +1,175 @@
+import request from "supertest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../server/app.js";
+import { createDatabase, type AppDatabase } from "../server/db/database.js";
+import { migrate } from "../server/db/migrate.js";
+import { createRepositories } from "../server/repositories/index.js";
+import type { Logger, LogFields } from "../server/logging/logger.js";
+
+class MemoryLogger implements Logger {
+  entries: LogFields[] = [];
+  info(fields: LogFields) { this.entries.push(fields); }
+  error(fields: LogFields) { this.entries.push(fields); }
+}
+
+describe("feature flag API", () => {
+  let database: AppDatabase;
+  let app: ReturnType<typeof createApp>;
+  let logger: MemoryLogger;
+  let developmentGroupId: string;
+  let productionGroupId: string;
+
+  beforeEach(() => {
+    database = createDatabase(":memory:");
+    migrate(database);
+    logger = new MemoryLogger();
+    app = createApp({ database, logger });
+    const repositories = createRepositories(database);
+    const development = repositories.environments.create({ id: "env-dev", key: "development", name: "Development", kind: "development" });
+    const production = repositories.environments.create({ id: "env-prod", key: "production", name: "Production", kind: "production", sortOrder: 2 });
+    const devService = repositories.services.create({ id: "svc-dev", environmentId: development.id, key: "checkout-service", name: "Checkout", ownerTeam: "platform" });
+    const prodService = repositories.services.create({ id: "svc-prod", environmentId: production.id, key: "checkout-service", name: "Checkout", ownerTeam: "platform" });
+    developmentGroupId = repositories.groups.create({ id: "group-dev", serviceId: devService.id, key: "release-flags", name: "Release Flags" }).id;
+    productionGroupId = repositories.groups.create({ id: "group-prod", serviceId: prodService.id, key: "release-flags", name: "Release Flags" }).id;
+  });
+
+  afterEach(() => database.$client.close());
+
+  const createBody = (key: string, valueType = "boolean", value: unknown = true, offValue: unknown = false) => ({
+    key, name: key, valueType, enabled: true, value, offValue, ownerTeam: "platform", tags: ["release"],
+  });
+
+  async function createConfig(key = "new-checkout-enabled") {
+    const response = await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).set("X-Request-Id", "create-request").send(createBody(key));
+    expect(response.status).toBe(201);
+    return response.body.data as { id: string; version: number; overrides: Array<{ id: string; version: number }> };
+  }
+
+  it("lists hierarchy resources and returns a stable request ID envelope", async () => {
+    const environments = await request(app).get("/api/environments").set("X-Request-Id", "client.123");
+    expect(environments.status).toBe(200);
+    expect(environments.headers["x-request-id"]).toBe("client.123");
+    expect(environments.body.requestId).toBe("client.123");
+    expect(environments.body.data.environments.map((item: { key: string }) => item.key)).toEqual(["development", "production"]);
+
+    const services = await request(app).get("/api/environments/env-dev/services");
+    expect(services.body.data.services).toHaveLength(1);
+    const groups = await request(app).get("/api/services/svc-dev/config-groups");
+    expect(groups.body.data.configGroups[0].id).toBe(developmentGroupId);
+    expect((await request(app).get("/api/environments/missing/services")).status).toBe(404);
+  });
+
+  it("creates every supported value type, paths/effective values, filters, and audit request IDs", async () => {
+    const cases: Array<[string, string, unknown, unknown]> = [
+      ["flag", "boolean", false, true], ["layout", "string", "", "off"], ["limit", "integer", 10, 0],
+      ["threshold", "number", 0.25, 0], ["theme", "json", { theme: "dark" }, null],
+    ];
+    for (const [key, type, value, off] of cases) {
+      const response = await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).set("X-Request-Id", `create-${key}`).send(createBody(key, type, value, off));
+      expect(response.status, JSON.stringify(response.body)).toBe(201);
+      expect(response.body.data.path).toBe(`development/checkout-service/release-flags/${key}`);
+      expect(response.body.data.effective.value).toEqual(value);
+      const revisions = await request(app).get(`/api/configs/${response.body.data.id}/revisions`);
+      expect(revisions.body.data.revisions[0]).toMatchObject({ revision: 1, action: "CONFIG_CREATED", requestId: `create-${key}` });
+    }
+    const filtered = await request(app).get(`/api/config-groups/${developmentGroupId}/configs?type=string&q=lay&enabled=true`);
+    expect(filtered.body.data.configs.map((item: { key: string }) => item.key)).toEqual(["layout"]);
+  });
+
+  it("rejects duplicate keys, coercion, fractional integers, unknown fields, and malformed scopes", async () => {
+    expect((await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).send(createBody("same"))).status).toBe(201);
+    const duplicate = await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).send(createBody("same"));
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.code).toBe("CONFLICT");
+    expect((await request(app).post(`/api/config-groups/${productionGroupId}/configs`).set("X-Confirm-Production", "true").send(createBody("same"))).status).toBe(201);
+
+    const wrongBoolean = await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).send(createBody("bad-bool", "boolean", "true", false));
+    expect(wrongBoolean.status).toBe(400);
+    expect(wrongBoolean.body.error.fieldErrors.value).toBeDefined();
+    expect((await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).send(createBody("bad-int", "integer", 1.5, 0))).status).toBe(400);
+    expect((await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).send({ ...createBody("extra"), surprise: true })).status).toBe(400);
+
+    const config = await createConfig("scope-test");
+    const invalidScope = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "team", scopeKey: "Bad Scope", enabled: true, value: true, expectedConfigVersion: 1, expectedOverrideVersion: null });
+    expect(invalidScope.status).toBe(400);
+  });
+
+  it("requires explicit production confirmation for every mutation", async () => {
+    const blocked = await request(app).post(`/api/config-groups/${productionGroupId}/configs`).send(createBody("production-flag"));
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.error.fieldErrors["headers.x-confirm-production"]).toBeDefined();
+    const created = await request(app).post(`/api/config-groups/${productionGroupId}/configs`).set("X-Confirm-Production", "true").send(createBody("production-flag"));
+    expect(created.status).toBe(201);
+    expect((await request(app).patch(`/api/configs/${created.body.data.id}`).send({ expectedVersion: 1, enabled: false })).status).toBe(400);
+    expect((await request(app).patch(`/api/configs/${created.body.data.id}`).set("X-Confirm-Production", "true").send({ expectedVersion: 1, enabled: false })).status).toBe(200);
+  });
+
+  it("enforces optimistic concurrency and writes one atomic revision per update", async () => {
+    const config = await createConfig("versioned");
+    const updated = await request(app).patch(`/api/configs/${config.id}`).set("X-Request-Id", "update-2").send({ expectedVersion: 1, enabled: false });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.version).toBe(2);
+    const stale = await request(app).patch(`/api/configs/${config.id}`).send({ expectedVersion: 1, name: "Lost update" });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.code).toBe("STALE_VERSION");
+    const revisions = await request(app).get(`/api/configs/${config.id}/revisions`);
+    expect(revisions.body.data.revisions).toHaveLength(2);
+    expect(revisions.body.data.revisions[0]).toMatchObject({ revision: 2, action: "CONFIG_DISABLED", requestId: "update-2" });
+  });
+
+  it("creates exact-scope overrides, evaluates precedence, and deletes only owned overrides", async () => {
+    const config = await createConfig("precedence");
+    const team = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "team", scopeKey: "platform", enabled: true, value: false, expectedConfigVersion: 1, expectedOverrideVersion: null });
+    expect(team.status).toBe(201);
+    expect(team.body.data.config.version).toBe(2);
+    const tenant = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "tenant", scopeKey: "acme", enabled: true, value: true, expectedConfigVersion: 2, expectedOverrideVersion: null });
+    expect(tenant.status).toBe(201);
+    const evaluation = await request(app).post("/api/evaluations").send({ configId: config.id, team: "platform", tenant: "acme" });
+    expect(evaluation.body.data).toMatchObject({ reason: "TENANT_OVERRIDE", value: true, matchedScope: { tenant: "acme" } });
+    const teamOnly = await request(app).post("/api/evaluations").send({ configId: config.id, team: "platform", tenant: "other" });
+    expect(teamOnly.body.data).toMatchObject({ reason: "TEAM_OVERRIDE", value: false });
+
+    const other = await createConfig("other-config");
+    const wrongOwner = await request(app).delete(`/api/configs/${other.id}/overrides/${tenant.body.data.override.id}?expectedConfigVersion=1&expectedOverrideVersion=1`);
+    expect(wrongOwner.status).toBe(404);
+    const removed = await request(app).delete(`/api/configs/${config.id}/overrides/${tenant.body.data.override.id}?expectedConfigVersion=3&expectedOverrideVersion=1`);
+    expect(removed.status).toBe(200);
+    expect(removed.body.data.config.version).toBe(4);
+  });
+
+  it("returns safe envelopes for malformed, oversized, missing, and corrupt data", async () => {
+    const malformed = await request(app).post("/api/evaluations").set("Content-Type", "application/json").send('{"configId":');
+    expect(malformed.status).toBe(400);
+    expect(malformed.body.error.code).toBe("VALIDATION_ERROR");
+    const oversized = await request(app).post("/api/evaluations").send({ configId: "x".repeat(160_000) });
+    expect(oversized.status).toBe(413);
+    expect(oversized.body.error.code).toBe("PAYLOAD_TOO_LARGE");
+    expect((await request(app).post("/api/evaluations").send({ configId: "missing" })).status).toBe(404);
+
+    const config = await createConfig("corrupt");
+    database.$client.prepare("UPDATE configs SET value_json = ? WHERE id = ?").run("not-json", config.id);
+    const corrupt = await request(app).get(`/api/configs/${config.id}`);
+    expect(corrupt.status).toBe(500);
+    expect(corrupt.body.error.code).toBe("STORED_VALUE_INVALID");
+    expect(JSON.stringify(corrupt.body)).not.toContain("SQLITE");
+    expect(logger.entries.some((entry) => entry.event === "database.operation_failed")).toBe(true);
+
+    const fallback = await createConfig("safe-fallback");
+    database.$client.prepare("UPDATE configs SET value_json = ? WHERE id = ?").run("not-json", fallback.id);
+    const evaluation = await request(app).post("/api/evaluations").send({ configId: fallback.id });
+    expect(evaluation.status).toBe(200);
+    expect(evaluation.body.data).toMatchObject({ enabled: false, value: false, reason: "TYPE_MISMATCH" });
+
+    const overrideFallback = await createConfig("safe-override-fallback");
+    const override = await request(app).put(`/api/configs/${overrideFallback.id}/overrides`).send({
+      scopeType: "tenant", scopeKey: "corrupt-tenant", enabled: true, value: true,
+      expectedConfigVersion: 1, expectedOverrideVersion: null,
+    });
+    database.$client.prepare("UPDATE config_overrides SET value_json = ? WHERE id = ?")
+      .run("not-json", override.body.data.override.id);
+    const overrideEvaluation = await request(app).post("/api/evaluations")
+      .send({ configId: overrideFallback.id, tenant: "corrupt-tenant" });
+    expect(overrideEvaluation.status).toBe(200);
+    expect(overrideEvaluation.body.data).toMatchObject({ enabled: false, value: false, reason: "TYPE_MISMATCH" });
+  });
+});

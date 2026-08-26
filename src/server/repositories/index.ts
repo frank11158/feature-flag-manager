@@ -76,11 +76,40 @@ function config(row: SqlRow): ConfigRecord {
     createdAt: String(row.created_at), updatedAt: String(row.updated_at),
   };
 }
+
+// Evaluation must be able to turn invalid stored values into the configured
+// safe fallback instead of failing before the pure evaluator can inspect them.
+function configForEvaluation(row: SqlRow): ConfigRecord {
+  const decoded = (source: unknown): ConfigValue => {
+    try { return JSON.parse(String(source)) as ConfigValue; }
+    catch { return undefined as unknown as ConfigValue; }
+  };
+  let tags: string[] = [];
+  try { tags = deserializeTags(String(row.tags_json)); } catch { /* Tags do not affect evaluation. */ }
+  return {
+    id: String(row.id), groupId: String(row.group_id), key: String(row.config_key), name: String(row.name),
+    description: String(row.description), valueType: String(row.value_type) as ConfigValueType,
+    enabled: Boolean(row.enabled), value: decoded(row.value_json), offValue: decoded(row.off_value_json),
+    ownerTeam: String(row.owner_team), tags, status: String(row.status) as "active" | "archived",
+    version: Number(row.version), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
+  };
+}
 function override(row: SqlRow, type: ConfigValueType): OverrideRecord {
   return {
     id: String(row.id), configId: String(row.config_id), scopeType: String(row.scope_type) as OverrideScope,
     scopeKey: String(row.scope_key), enabled: Boolean(row.enabled), value: deserializeValue(type, String(row.value_json)),
     version: Number(row.version), createdAt: String(row.created_at), updatedAt: String(row.updated_at),
+  };
+}
+
+function overrideForEvaluation(row: SqlRow): OverrideRecord {
+  let value: ConfigValue;
+  try { value = JSON.parse(String(row.value_json)) as ConfigValue; }
+  catch { value = undefined as unknown as ConfigValue; }
+  return {
+    id: String(row.id), configId: String(row.config_id), scopeType: String(row.scope_type) as OverrideScope,
+    scopeKey: String(row.scope_key), enabled: Boolean(row.enabled), value, version: Number(row.version),
+    createdAt: String(row.created_at), updatedAt: String(row.updated_at),
   };
 }
 function revision(row: SqlRow): RevisionRecord {
@@ -243,10 +272,12 @@ export function createRepositories(database: AppDatabase) {
       list: (configId: string): RevisionRecord[] => all("SELECT * FROM config_revisions WHERE config_id=? ORDER BY revision DESC", configId).map(revision),
     },
     getConfigForEvaluation: (configId: string, teamKey?: string, tenantKey?: string) => {
-      const parent = getConfig(configId); if (!parent) return null;
+      const parentRow = one("SELECT * FROM configs WHERE id = ?", configId);
+      if (!parentRow) return null;
+      const parent = configForEvaluation(parentRow);
       const findOverride = (scopeType: OverrideScope, scopeKey?: string) => scopeKey ? one("SELECT * FROM config_overrides WHERE config_id=? AND scope_type=? AND scope_key=?", configId, scopeType, scopeKey) : undefined;
       const team = findOverride("team", teamKey); const tenant = findOverride("tenant", tenantKey);
-      return { config: parent, teamOverride: team ? override(team, parent.valueType) : null, tenantOverride: tenant ? override(tenant, parent.valueType) : null };
+      return { config: parent, teamOverride: team ? overrideForEvaluation(team) : null, tenantOverride: tenant ? overrideForEvaluation(tenant) : null };
     },
   };
 }
