@@ -3,6 +3,7 @@ import type { ConfigValue, ConfigValueType } from "../domain/config";
 import type { EvaluationReason } from "../domain/evaluation";
 import { useApiCollection, type LoadStatus } from "./api";
 import { ConfigDialog } from "./ConfigDialog";
+import { DetailDialog } from "./DetailDialog";
 import type { ConfigSummary } from "./types";
 
 interface Environment { id: string; key: string; name: string; kind: "development" | "staging" | "production" | "custom" }
@@ -64,6 +65,7 @@ export function App() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [enabledFilter, setEnabledFilter] = useState<EnabledFilter>("all");
   const [dialogConfig, setDialogConfig] = useState<ConfigSummary | "create" | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => { setSearch(""); setTypeFilter("all"); setEnabledFilter("all"); }, [groupId]);
@@ -123,18 +125,19 @@ export function App() {
             {configs.status === "error" && <ErrorState message={configs.error ?? "Unknown error"} retry={configs.retry} />}
             {configs.status === "success" && configs.data.length === 0 && <div className="empty-state"><h2>No configs yet</h2><p>This group is ready for its first configuration entry.</p></div>}
             {configs.status === "success" && configs.data.length > 0 && filteredConfigs.length === 0 && <div className="empty-state"><h2>No matching configs</h2><p>Try a different search term or clear one of the filters.</p></div>}
-            {filteredConfigs.length > 0 && <div className="table-scroll"><table><caption className="sr-only">Configurations in {group.name}</caption><thead><tr><th scope="col">Config</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Effective value</th><th scope="col">Source</th><th scope="col">Owner</th><th scope="col">Version</th><th scope="col">Updated</th></tr></thead><tbody>{filteredConfigs.map((config) => <tr key={config.id}>
-              <th scope="row"><button className="config-link" type="button" onClick={() => setDialogConfig(config)}><span className="config-key">{config.key}</span><span className="config-description">{config.description || config.name}</span></button></th>
+            {filteredConfigs.length > 0 && <div className="table-scroll"><table><caption className="sr-only">Configurations in {group.name}</caption><thead><tr><th scope="col">Config</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Effective value</th><th scope="col">Source</th><th scope="col">Owner</th><th scope="col">Version</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead><tbody>{filteredConfigs.map((config) => <tr key={config.id}>
+              <th scope="row"><button className="config-link" type="button" onClick={() => setDetailId(config.id)}><span className="config-key">{config.key}</span><span className="config-description">{config.description || config.name}</span></button></th>
               <td data-label="Type"><span className={`type-badge type-${config.valueType}`}>{config.valueType}</span></td>
               <td data-label="Status"><span className={config.enabled ? "status enabled" : "status disabled"}><span aria-hidden="true" />{config.enabled ? "Enabled" : "Disabled"}</span></td>
               <td data-label="Effective value"><code title={displayValue(config.effective.value, config.effective.reason)}>{displayValue(config.effective.value, config.effective.reason)}</code></td>
-              <td data-label="Source"><span className="source-label">{sourceLabel(config.effective.reason)}</span></td><td data-label="Owner">{config.ownerTeam}</td><td data-label="Version"><span className="version">v{config.version}</span></td><td data-label="Updated"><time dateTime={config.updatedAt}>{formattedDate(config.updatedAt)}</time></td>
+              <td data-label="Source"><span className="source-label">{sourceLabel(config.effective.reason)}</span></td><td data-label="Owner">{config.ownerTeam}</td><td data-label="Version"><span className="version">v{config.version}</span></td><td data-label="Updated"><time dateTime={config.updatedAt}>{formattedDate(config.updatedAt)}</time></td><td data-label="Actions"><button className="text-button" type="button" onClick={() => setDialogConfig(config)}>Edit</button></td>
             </tr>)}</tbody></table></div>}
           </section>
         </>}
       </main>
     </div>
     <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
+    {detailId && <DetailDialog configId={detailId} production={environment?.kind === "production"} onClose={() => setDetailId(null)} onEdit={(config) => { setDetailId(null); setDialogConfig(config); }} onChanged={(message) => { setAnnouncement(""); configs.retry(); requestAnimationFrame(() => setAnnouncement(message)); }} />}
     {dialogConfig && groupId && <ConfigDialog key={dialogConfig === "create" ? `create-${groupId}` : `${dialogConfig.id}-${dialogConfig.version}`} config={dialogConfig === "create" ? undefined : dialogConfig} groupId={groupId} production={environment?.kind === "production"} onClose={() => setDialogConfig(null)} onSaved={(message) => { setDialogConfig(null); setAnnouncement(""); configs.retry(); requestAnimationFrame(() => { setAnnouncement(message); document.getElementById("main-content")?.focus(); }); }} />}
   </div>;
 }

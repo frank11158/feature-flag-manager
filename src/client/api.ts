@@ -11,13 +11,13 @@ export class ApiError extends Error {
   ) { super(message); this.name = "ApiError"; }
 }
 
-export async function requestApi(url: string, init: RequestInit): Promise<void> {
+export async function requestApi<T = unknown>(url: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try { response = await fetch(url, { ...init, headers: { Accept: "application/json", "Content-Type": "application/json", ...init.headers } }); }
   catch { throw new ApiError("Could not reach the configuration service. Check that the API is running.", 0); }
-  let envelope: { error?: { code?: unknown; message?: unknown; fieldErrors?: unknown }; requestId?: unknown } = {};
+  let envelope: { data?: unknown; error?: { code?: unknown; message?: unknown; fieldErrors?: unknown }; requestId?: unknown } = {};
   try { envelope = await response.json() as typeof envelope; } catch { /* handled by status */ }
-  if (response.ok) return;
+  if (response.ok) return envelope.data as T;
   const requestId = typeof envelope.requestId === "string" ? ` Request ID: ${envelope.requestId}` : "";
   const stale = envelope.error?.code === "STALE_VERSION";
   const fallback = stale ? "This config changed since you opened it. Close and reopen the editor, then try again." : `Request failed with status ${response.status}.`;

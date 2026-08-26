@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ConfigValueType } from "../domain/config";
 import { ApiError, requestApi } from "./api";
 import type { ConfigSummary } from "./types";
+import { editorValue, parseTypedValue } from "./value-input";
 
 interface Props {
   config?: ConfigSummary;
@@ -14,33 +15,9 @@ interface Props {
 type Fields = Record<string, string[]>;
 const TYPES: ConfigValueType[] = ["boolean", "string", "integer", "number", "json"];
 const KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
-const INTEGER_PATTERN = /^-?(?:0|[1-9]\d*)$/;
 
 function slugify(value: string): string {
   return value.toLocaleLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64);
-}
-
-function editorValue(value: unknown, type: ConfigValueType): string {
-  if (type === "json") return JSON.stringify(value, null, 2);
-  return String(value);
-}
-
-function parseTypedValue(type: ConfigValueType, source: string): { value?: unknown; error?: string } {
-  if (type === "string") return { value: source };
-  if (type === "boolean") return source === "true" || source === "false" ? { value: source === "true" } : { error: "Choose true or false." };
-  if (type === "integer") {
-    if (!INTEGER_PATTERN.test(source)) return { error: "Enter a whole number without extra characters." };
-    const value = Number(source);
-    return Number.isSafeInteger(value) ? { value } : { error: "Enter a whole number within JavaScript’s safe integer range." };
-  }
-  if (type === "number") {
-    if (!NUMBER_PATTERN.test(source)) return { error: "Enter a decimal number without extra characters." };
-    const value = Number(source);
-    return Number.isFinite(value) ? { value } : { error: "Enter a finite number." };
-  }
-  try { return { value: JSON.parse(source) as unknown }; }
-  catch { return { error: "Enter valid JSON." }; }
 }
 
 function ErrorText({ id, errors }: { id: string; errors?: string[] }) {
