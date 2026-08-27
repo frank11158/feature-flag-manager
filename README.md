@@ -9,7 +9,7 @@ Environment
         └── Config Entries (feature flags and typed configs)
 ```
 
-The application supports the full workflow from browsing seeded configuration to creating and editing typed entries, applying scoped overrides, explaining effective values, and reviewing append-only revision history. The original product and engineering plan remains in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md), and the prescreen brief is included as `Interview Prescreen Project.doc`.
+The application supports the full workflow from browsing seeded configuration to creating and editing typed entries, applying scoped overrides, explaining effective values, and reviewing append-only revision history. The original product and engineering plan remains in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Technology and architecture
 
@@ -240,9 +240,9 @@ UI behavior is currently verified with typechecking, linting, production builds,
 - **Explicit overrides:** Exact region/cluster keys are easy to explain and test; labels, topology discovery, percentage rollouts, and arbitrary targeting rules are deliberately deferred.
 - **Snapshot revisions:** Complete before/after state is easy to inspect but uses more storage than diffs and is not an externally immutable audit system.
 - **Evaluation preview:** Demonstrates deterministic resolution but is not a cached SDK, OpenFeature provider, or highly available runtime endpoint.
-- **No automated dependency/security gate:** Dependencies are lockfile-pinned, but this submission does not include CI, automated `npm audit`, dependency updates, authentication, or network hardening. A production deployment would add those controls and threat-model the API first.
+- **No automated dependency/security gate:** Dependencies are lockfile-pinned, but this project does not include CI, automated `npm audit`, dependency updates, authentication, or network hardening. A production deployment would add those controls and threat-model the API first.
 
-## If there were another day
+## Future roadmap
 
 - Add Playwright end-to-end tests and automated accessibility checks.
 - Add authentication, environment-scoped RBAC, CSRF protection, and production approval policies.

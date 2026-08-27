@@ -4,9 +4,7 @@
 
 ## 1. Purpose
 
-Build a small, maintainable feature flag and typed configuration manager for the prescreen project. The first iteration should demonstrate thoughtful product design, deterministic configuration resolution, validation, accessibility, observability, and clear engineering tradeoffs without attempting to reproduce a commercial feature-management platform.
-
-The prescreen brief limits purpose-built work to approximately 60 minutes, so the implementation is organized around one complete vertical slice and a documented production roadmap.
+Build a small, maintainable feature flag and typed configuration manager. The first iteration should demonstrate thoughtful product design, deterministic configuration resolution, validation, accessibility, observability, and clear engineering tradeoffs without attempting to reproduce a commercial feature-management platform.
 
 ## 2. Product goals
 
@@ -114,7 +112,7 @@ The path should appear in config details, API responses, audit events, structure
 - Bulk operations
 - Complete rollback and promotion workflows
 
-Deferring these features is intentional. A correct, understandable vertical slice is more valuable for the prescreen than several incomplete platform capabilities.
+Deferring these features is intentional. A correct, understandable vertical slice is more valuable than several incomplete platform capabilities.
 
 ## 5. Configuration semantics
 
@@ -563,30 +561,7 @@ Seed enough data to make behavior understandable immediately:
 - A team override and a tenant override demonstrating precedence
 - Several revision events for the audit timeline
 
-## 15. Sixty-minute implementation sequence
-
-| Time | Deliverable |
-| --- | --- |
-| 0–5 minutes | Scaffold the project and install minimal dependencies |
-| 5–13 minutes | Define schema, migration, and seed data |
-| 13–23 minutes | Implement typed evaluation and precedence tests |
-| 23–31 minutes | Implement config and override API operations |
-| 31–44 minutes | Build hierarchy navigation, list, creation, and editing |
-| 44–51 minutes | Add evaluation preview and source explanation |
-| 51–55 minutes | Add revision timeline and structured request logging |
-| 55–58 minutes | Finalize README, assumptions, and tradeoffs |
-| 58–60 minutes | Run tests and perform an accessibility smoke check |
-
-If the schedule slips, preserve this priority order:
-
-1. Correct evaluator
-2. Create/list/enable/disable workflow
-3. Understandable environment-first navigation
-4. Validation and safe errors
-5. Revision/audit history
-6. Visual polish
-
-## 16. Industrial roadmap
+## 15. Industrial roadmap
 
 ### Targeting and rollout
 
@@ -624,9 +599,9 @@ If the schedule slips, preserve this priority order:
 - Batched and sampled evaluation telemetry
 - Multi-region replication and recovery objectives
 
-## 17. Definition of done
+## 16. Definition of done
 
-The initial submission is complete when a reviewer can:
+The initial release is complete when an operator can:
 
 - Start the application by following the README.
 - See useful seeded data immediately.
