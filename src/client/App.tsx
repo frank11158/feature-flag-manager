@@ -4,6 +4,7 @@ import type { EvaluationReason } from "../domain/evaluation";
 import { useApiCollection, type LoadStatus } from "./api";
 import { ConfigDialog } from "./ConfigDialog";
 import { DetailDialog } from "./DetailDialog";
+import { GroupDialog } from "./GroupDialog";
 import type { ConfigSummary } from "./types";
 
 interface Environment { id: string; key: string; name: string; kind: "development" | "staging" | "production" | "custom" }
@@ -65,6 +66,7 @@ export function App() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [enabledFilter, setEnabledFilter] = useState<EnabledFilter>("all");
   const [dialogConfig, setDialogConfig] = useState<ConfigSummary | "create" | null>(null);
+  const [groupDialogOpen, setGroupDialogOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
@@ -110,11 +112,11 @@ export function App() {
         {(services.status === "loading" || groups.status === "loading") && <LoadingState label="Loading configuration hierarchy…" />}
         {services.status === "success" && services.data.length === 0 && <section className="empty-state"><h1>No services yet</h1><p>This environment does not contain any services.</p></section>}
         {groups.status === "error" && <ErrorState message={groups.error ?? "Unknown error"} retry={groups.retry} />}
-        {groups.status === "success" && groups.data.length === 0 && <section className="empty-state"><h1>No config groups yet</h1><p>This service does not contain any config groups.</p></section>}
+        {groups.status === "success" && groups.data.length === 0 && service && <section className="empty-state"><h1>No config groups yet</h1><p>Create a namespace for related feature flags and typed configuration.</p><button className="primary-button empty-action" type="button" onClick={() => setGroupDialogOpen(true)}>Create config group</button></section>}
 
         {groups.data.length > 0 && group && <>
           <section className="page-heading" aria-labelledby="configs-heading"><div><p className="eyebrow">{service?.key}</p><h1 id="configs-heading">{group.name}</h1><p>{group.description || "Typed configuration values for this service."}</p></div><div className="heading-actions"><span className="count-pill" aria-live="polite">{filteredConfigs.length} {filteredConfigs.length === 1 ? "config" : "configs"}</span><button className="primary-button" type="button" onClick={() => setDialogConfig("create")}>Create config</button></div></section>
-          <nav className="group-tabs" aria-label="Config groups">{groups.data.map((item) => <button key={item.id} type="button" aria-current={item.id === groupId ? "page" : undefined} className={item.id === groupId ? "active" : ""} onClick={() => setGroupId(item.id)}>{item.name}</button>)}</nav>
+          <div className="group-bar"><nav className="group-tabs" aria-label="Config groups">{groups.data.map((item) => <button key={item.id} type="button" aria-current={item.id === groupId ? "page" : undefined} className={item.id === groupId ? "active" : ""} onClick={() => setGroupId(item.id)}>{item.name}</button>)}</nav><button className="group-add-button" type="button" onClick={() => setGroupDialogOpen(true)}><span aria-hidden="true">＋</span> New group</button></div>
           <section className="config-card" aria-label="Configuration entries">
             <form className="filters" role="search" onSubmit={(event) => event.preventDefault()}>
               <div className="search-field"><label htmlFor="config-search">Search configs</label><span aria-hidden="true">⌕</span><input id="config-search" type="search" placeholder="Key, description, owner, or tag" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
@@ -138,6 +140,7 @@ export function App() {
     </div>
     <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
     {detailId && <DetailDialog configId={detailId} production={environment?.kind === "production"} onClose={() => setDetailId(null)} onEdit={(config) => { setDetailId(null); setDialogConfig(config); }} onChanged={(message) => { setAnnouncement(""); configs.retry(); requestAnimationFrame(() => setAnnouncement(message)); }} />}
+    {groupDialogOpen && serviceId && <GroupDialog serviceId={serviceId} production={environment?.kind === "production"} onClose={() => setGroupDialogOpen(false)} onCreated={(created) => { setGroupDialogOpen(false); setGroupId(created.id); setAnnouncement(""); groups.retry(); requestAnimationFrame(() => { setAnnouncement(`${created.name} was created.`); document.getElementById("main-content")?.focus(); }); }} />}
     {dialogConfig && groupId && <ConfigDialog key={dialogConfig === "create" ? `create-${groupId}` : `${dialogConfig.id}-${dialogConfig.version}`} config={dialogConfig === "create" ? undefined : dialogConfig} groupId={groupId} production={environment?.kind === "production"} onClose={() => setDialogConfig(null)} onSaved={(message) => { setDialogConfig(null); setAnnouncement(""); configs.retry(); requestAnimationFrame(() => { setAnnouncement(message); document.getElementById("main-content")?.focus(); }); }} />}
   </div>;
 }

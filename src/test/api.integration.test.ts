@@ -59,6 +59,27 @@ describe("feature flag API", () => {
     expect((await request(app).get("/api/environments/missing/services")).status).toBe(404);
   });
 
+  it("creates validated config groups with duplicate and production safeguards", async () => {
+    const created = await request(app).post("/api/services/svc-dev/config-groups")
+      .set("X-Request-Id", "group-create")
+      .send({ key: "payment-rules", name: "Payment Rules", description: "Payment routing controls" });
+    expect(created.status).toBe(201);
+    expect(created.headers.location).toBe("/api/services/svc-dev/config-groups");
+    expect(created.body.data).toMatchObject({ serviceId: "svc-dev", key: "payment-rules", name: "Payment Rules", description: "Payment routing controls" });
+    expect(logger.entries).toContainEqual(expect.objectContaining({ event: "config-group.created", requestId: "group-create", configGroupId: created.body.data.id, path: "development/checkout-service/payment-rules" }));
+
+    const listed = await request(app).get("/api/services/svc-dev/config-groups");
+    expect(listed.body.data.configGroups.map((item: { key: string }) => item.key)).toContain("payment-rules");
+    expect((await request(app).post("/api/services/svc-dev/config-groups").send({ key: "payment-rules", name: "Duplicate" })).status).toBe(409);
+    expect((await request(app).post("/api/services/svc-dev/config-groups").send({ key: "Bad Key", name: "Bad" })).status).toBe(400);
+    expect((await request(app).post("/api/services/missing/config-groups").send({ key: "missing", name: "Missing" })).status).toBe(404);
+
+    const blocked = await request(app).post("/api/services/svc-prod/config-groups").send({ key: "payment-rules", name: "Payment Rules" });
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.error.fieldErrors["headers.x-confirm-production"]).toBeDefined();
+    expect((await request(app).post("/api/services/svc-prod/config-groups").set("X-Confirm-Production", "true").send({ key: "payment-rules", name: "Payment Rules" })).status).toBe(201);
+  });
+
   it("creates every supported value type, paths/effective values, filters, and audit request IDs", async () => {
     const cases: Array<[string, string, unknown, unknown]> = [
       ["flag", "boolean", false, true], ["layout", "string", "", "off"], ["limit", "integer", 10, 0],

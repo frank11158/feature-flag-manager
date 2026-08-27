@@ -87,7 +87,7 @@ The seed creates Development, Staging, and Production environments with Checkout
 
 The primary workflow is:
 
-1. Select an environment, service, and config group.
+1. Select an environment and service, then choose or create a config group.
 2. Search configs or filter them by type and enabled state.
 3. Inspect configured/effective values, source, owner, version, and update time.
 4. Create a Boolean, string, integer, number, or JSON config.
@@ -136,6 +136,7 @@ GET    /api/health
 GET    /api/environments
 GET    /api/environments/:environmentId/services
 GET    /api/services/:serviceId/config-groups
+POST   /api/services/:serviceId/config-groups
 GET    /api/config-groups/:groupId/configs
 
 POST   /api/config-groups/:groupId/configs

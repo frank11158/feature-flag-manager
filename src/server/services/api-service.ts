@@ -61,6 +61,15 @@ export class ApiService {
     if (environment.kind === "production" && !confirmed) throw new ProductionConfirmationError();
   }
 
+  ensureServiceProductionConfirmed(serviceId: string, confirmed: boolean) {
+    const service = this.repositories.services.get(serviceId);
+    if (!service) throw new RepositoryError("NOT_FOUND", "Service was not found.");
+    const environment = this.repositories.environments.get(service.environmentId);
+    if (!environment) throw new RepositoryError("NOT_FOUND", "Configuration hierarchy was not found.");
+    if (environment.kind === "production" && !confirmed) throw new ProductionConfirmationError();
+    return { service, environment };
+  }
+
   validateMutationValues(config: ConfigRecord, value: unknown, offValue?: unknown) {
     const first = validateConfigValue(config.valueType, value);
     if (!first.valid) throw new ValueInputError("value", first.message);

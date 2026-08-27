@@ -35,6 +35,12 @@ export const createConfigSchema = z.discriminatedUnion("valueType", [
   z.object({ ...createBase, valueType: z.literal("json"), value: typedValue("json"), offValue: typedValue("json") }).strict(),
 ]);
 
+export const createConfigGroupSchema = z.object({
+  key: machineKeySchema,
+  name: nameSchema,
+  description: descriptionSchema.optional(),
+}).strict();
+
 export const updateConfigSchema = z.object({
   expectedVersion: versionSchema,
   name: nameSchema.optional(), description: descriptionSchema.optional(), enabled: z.boolean().optional(),

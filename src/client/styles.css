@@ -57,10 +57,14 @@ button:disabled, select:disabled { cursor: not-allowed; opacity: .64; }
 .primary-button { min-height: 40px; padding: 8px 15px; color: #fff; background: #12633f; border: 1px solid #0d5133; border-radius: 8px; font-weight: 750; box-shadow: 0 2px 5px rgba(18,99,63,.18); }
 .primary-button:hover { background: #0d5334; }
 .primary-button:disabled { cursor: wait; opacity: .65; }
-.group-tabs { margin-top: 30px; display: flex; gap: 8px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+.group-bar { margin-top: 30px; display: flex; align-items: stretch; gap: 10px; border-bottom: 1px solid var(--line); }
+.group-tabs { min-width: 0; flex: 1 1 auto; display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.group-tabs::-webkit-scrollbar { display: none; }
 .group-tabs button { margin-bottom: -1px; padding: 11px 15px; color: var(--muted); white-space: nowrap; background: transparent; border: 0; border-bottom: 2px solid transparent; font-size: .84rem; font-weight: 700; }
 .group-tabs button:hover { color: var(--ink); }
 .group-tabs button.active { color: var(--green); border-bottom-color: var(--green); }
+.group-add-button { flex: 0 0 auto; margin: 3px 0 6px; padding: 6px 11px; color: var(--green); background: #edf4ef; border: 1px solid #cbdacf; border-radius: 7px; font-size: .76rem; font-weight: 800; }
+.group-add-button:hover { background: #e2eee5; }
 
 .config-card { margin-top: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 28px rgba(35,52,42,.055); overflow: hidden; }
 .filters { padding: 16px 18px; display: grid; grid-template-columns: minmax(220px,1fr) 160px 170px; align-items: end; gap: 12px; border-bottom: 1px solid var(--line); }
@@ -103,8 +107,10 @@ td code { max-width: 190px; padding: 4px 7px; display: block; overflow: hidden; 
 .empty-state { padding: clamp(42px,7vw,76px) 24px; text-align: center; }
 .empty-state h1, .empty-state h2 { margin: 0; font-size: 1.25rem; }
 .empty-state p { margin: 7px 0 0; color: var(--muted); }
+.empty-action { margin-top: 18px; }
 
 .config-dialog { width: min(720px,calc(100% - 28px)); max-height: min(900px,calc(100vh - 32px)); padding: 0; color: var(--ink); background: #fff; border: 1px solid #bdc9c0; border-radius: 16px; box-shadow: 0 28px 90px rgba(12,28,19,.35); overflow: hidden; }
+.group-dialog { width: min(640px,calc(100% - 28px)); }
 .config-dialog::backdrop { background: rgba(13,28,20,.68); backdrop-filter: blur(2px); }
 .config-dialog form { max-height: min(900px,calc(100vh - 32px)); display: flex; flex-direction: column; }
 .dialog-header { padding: 21px 24px 17px; display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); }
@@ -190,6 +196,9 @@ td code { max-width: 190px; padding: 4px 7px; display: block; overflow: hidden; 
   .production-warning div { align-items: flex-start; flex-direction: column; gap: 1px; }
   .page-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
   .heading-actions { width: 100%; justify-content: space-between; }
+  .group-bar { align-items: stretch; flex-direction: column; gap: 0; border-bottom: 0; }
+  .group-tabs { border-bottom: 1px solid var(--line); }
+  .group-add-button { align-self: flex-start; margin-top: 10px; }
   .filters { grid-template-columns: 1fr 1fr; }
   .search-field { grid-column: 1/-1; }
   .config-card { overflow: visible; background: transparent; border: 0; box-shadow: none; }

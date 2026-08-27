@@ -8,7 +8,7 @@ import { RepositoryError } from "./repositories/index.js";
 import { StoredValueError } from "./repositories/serialization.js";
 import { ApiService, ProductionConfirmationError, ValueInputError } from "./services/api-service.js";
 import {
-  createConfigSchema, deleteOverrideQuerySchema, evaluateSchema, idSchema, listConfigsQuerySchema,
+  createConfigGroupSchema, createConfigSchema, deleteOverrideQuerySchema, evaluateSchema, idSchema, listConfigsQuerySchema,
   putOverrideSchema, revisionQuerySchema, updateConfigSchema,
 } from "./api/schemas.js";
 
@@ -64,6 +64,17 @@ export function createApp({ database, logger = consoleLogger }: CreateAppOptions
     const serviceId = params(request, "serviceId");
     if (!service.repositories.services.get(serviceId)) throw new RepositoryError("NOT_FOUND", "Service was not found.");
     ok(response, { configGroups: service.repositories.groups.list(serviceId) });
+  });
+
+  app.post("/api/services/:serviceId/config-groups", (request, response) => {
+    const serviceId = params(request, "serviceId");
+    const hierarchy = service.ensureServiceProductionConfirmed(serviceId, confirmed(request));
+    const body = parse(createConfigGroupSchema, request.body);
+    const created = service.repositories.groups.create({ serviceId, key: body.key, name: body.name, description: body.description });
+    const path = `${hierarchy.environment.key}/${hierarchy.service.key}/${created.key}`;
+    logger.info({ event: "config-group.created", requestId: identified(request).requestId, configGroupId: created.id, serviceId, path });
+    response.location(`/api/services/${serviceId}/config-groups`);
+    ok(response, created, 201);
   });
 
   app.get("/api/config-groups/:groupId/configs", (request, response) => {
