@@ -83,7 +83,7 @@ For test-driven development, `npm run test:watch` runs Vitest in watch mode.
 
 ## Feature tour
 
-The seed creates Development, Staging, and Production environments with Checkout and Notification services, Release Flags, Limits, and Delivery Flags groups, and examples of every supported type. It also includes team and tenant overrides that demonstrate precedence.
+The seed creates Development, Staging, and Production environments with Checkout and Notification services, Release Flags, Limits, and Delivery Flags groups, and examples of every supported type. It also includes region and cluster overrides that demonstrate deployment precedence.
 
 The primary workflow is:
 
@@ -92,9 +92,9 @@ The primary workflow is:
 3. Inspect configured/effective values, source, owner, version, and update time.
 4. Create a Boolean, string, integer, number, or JSON config.
 5. Edit its metadata, configured value, off value, enabled state, or archive status.
-6. Open config details to add, update, or delete team and tenant overrides.
-7. Preview evaluation for optional team and tenant keys and inspect the matched scope and resolution reason.
-8. Review the append-only timeline with actor, scope, before/after snapshots, version, and request ID.
+6. Open config details to add, update, or delete region and cluster overrides.
+7. Preview evaluation for an optional region and cluster and inspect the matched scope and resolution reason.
+8. Review the append-only timeline or restore a previous base-config snapshot as a new revision.
 
 Archived configs are hidden from the default list rather than deleted. The API can include them with `?status=archived`.
 
@@ -115,17 +115,19 @@ Values are validated when written and decoded/validated when read. `false`, `0`,
 Evaluation selects the most specific matching record:
 
 ```text
-tenant override → team override → environment-owned config
+cluster override → region override → environment-owned config
 ```
 
 - An absent override means inherit and evaluation continues to the next level.
 - An enabled selected record returns its typed value.
 - A disabled selected record returns the config's typed off value.
-- A tenant override wins over a matching team override.
+- A cluster override wins over a matching region override.
 - Environments never inherit from one another.
 - Invalid stored data produces a safe disabled result using a valid off value when possible; raw invalid data is never returned.
 
 Evaluation responses include the config path, enabled state, effective value, type, reason, matched scope, revision, and a safe error detail when applicable. The list view evaluates the environment-owned config; enter scope keys in the detail view to preview overrides.
+
+Region and cluster are evaluation context rather than navigation parents. This lets one environment-owned service config apply across many deployments without duplicating its config groups. A region key might be `south-central`; a cluster key might be `south-central-a`. Matching is exact and intentionally does not infer a cluster's region.
 
 ## API
 
@@ -143,6 +145,7 @@ POST   /api/config-groups/:groupId/configs
 GET    /api/configs/:configId
 PATCH  /api/configs/:configId
 GET    /api/configs/:configId/revisions
+POST   /api/configs/:configId/revert
 
 PUT    /api/configs/:configId/overrides
 DELETE /api/configs/:configId/overrides/:overrideId
@@ -153,6 +156,42 @@ POST   /api/evaluations
 Config listing supports `q`, `type`, `enabled=true|false`, and `status=active|archived`. Revision listing supports `limit` and `beforeRevision` cursor pagination.
 
 Mutations reject unknown or incorrectly typed fields and return field-level validation errors. Config updates and override mutations require expected version values; stale versions and duplicate keys return `409`. Missing resources return `404`, oversized request bodies return `413`, and database details are not exposed to clients.
+
+### Evaluate for a deployment
+
+```bash
+curl -X POST http://localhost:3001/api/evaluations \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "configId": "env-production-new-checkout-enabled",
+    "region": "south-central",
+    "cluster": "south-central-a"
+  }'
+```
+
+The result reports `CLUSTER_OVERRIDE`, `REGION_OVERRIDE`, or `ENVIRONMENT_CONFIG` so the caller can explain which deployment scope supplied the value.
+
+### Read revision history
+
+```bash
+curl 'http://localhost:3001/api/configs/env-production-new-checkout-enabled/revisions?limit=20'
+```
+
+The response contains newest-first `revisions` plus `nextBeforeRevision`. Pass that cursor as `beforeRevision` to read the next page. Each revision includes its action, version, path, actor, request ID, scope, timestamp, and before/after snapshots.
+
+### Revert a config
+
+```bash
+curl -X POST http://localhost:3001/api/configs/env-production-new-checkout-enabled/revert \
+  -H 'Content-Type: application/json' \
+  -H 'X-Confirm-Production: true' \
+  -d '{
+    "targetRevision": 1,
+    "expectedVersion": 4
+  }'
+```
+
+Revert restores the target revision's base-config fields—name, description, enablement, configured/off values, owner, tags, and lifecycle status—but leaves current region and cluster overrides unchanged. It creates a new `CONFIG_REVERTED` revision instead of deleting later history. `expectedVersion` prevents reverting over a concurrent change, and production requires the confirmation header.
 
 ## Production safeguards
 
@@ -168,9 +207,9 @@ On smaller screens, navigation and forms reflow while the wide data table remain
 
 ## Observability and audit history
 
-The server writes structured JSON logs for request completion, validation rejection, config and override mutations, evaluation failure, database failure, and startup. Completion logs include method, path, status, duration, and request ID. Evaluation context attributes are intentionally not logged to avoid leaking tenant identifiers or creating unbounded telemetry dimensions.
+The server writes structured JSON logs for request completion, validation rejection, config and override mutations, evaluation failure, database failure, and startup. Completion logs include method, path, status, duration, and request ID. Evaluation context attributes are intentionally not logged to avoid leaking deployment identifiers or creating unbounded telemetry dimensions.
 
-Every create, edit, enable, disable, archive, override upsert, and override deletion appends a revision in the same database transaction as the mutation. Revisions capture the fixed demo actor, action, time, scope, before/after state, version, and request ID.
+Every create, edit, enable, disable, archive, revert, override upsert, and override deletion appends a revision in the same database transaction as the mutation. Revisions capture the fixed demo actor, action, time, scope, before/after state, version, and request ID.
 
 ## Test strategy
 
@@ -187,7 +226,7 @@ UI behavior is currently verified with typechecking, linting, production builds,
 
 - This is a control-plane demonstration, not a low-latency production evaluation data plane.
 - One local process and one SQLite database are sufficient for the expected use.
-- A single documented operator is sufficient; team and tenant scopes are normalized string keys rather than records in separate identity tables.
+- A single documented operator is sufficient; region and cluster scopes are normalized deployment keys rather than records in a deployment inventory.
 - Environments own independent config records and revision histories.
 - Config value types are immutable; a type change should use a new key or a controlled migration.
 - Override deletion represents “inherit” at that scope.
@@ -198,7 +237,7 @@ UI behavior is currently verified with typechecking, linting, production builds,
 - **Single deployable application:** React and Express share domain types and one production origin, which is simple to run and review; the UI and API are not independently deployable here.
 - **SQLite:** Provides persistence, constraints, WAL mode, and real transactions with minimal setup; it is not a distributed or multi-region store.
 - **Synchronous database driver:** `better-sqlite3` keeps transaction behavior straightforward for a small local service, but long operations would block the Node.js process.
-- **Explicit overrides:** Exact team/tenant keys are easy to explain and test; percentage rollouts, arbitrary rules, and reusable segments are deliberately deferred.
+- **Explicit overrides:** Exact region/cluster keys are easy to explain and test; labels, topology discovery, percentage rollouts, and arbitrary targeting rules are deliberately deferred.
 - **Snapshot revisions:** Complete before/after state is easy to inspect but uses more storage than diffs and is not an externally immutable audit system.
 - **Evaluation preview:** Demonstrates deterministic resolution but is not a cached SDK, OpenFeature provider, or highly available runtime endpoint.
 - **No automated dependency/security gate:** Dependencies are lockfile-pinned, but this submission does not include CI, automated `npm audit`, dependency updates, authentication, or network hardening. A production deployment would add those controls and threat-model the API first.
@@ -208,7 +247,7 @@ UI behavior is currently verified with typechecking, linting, production builds,
 - Add Playwright end-to-end tests and automated accessibility checks.
 - Add authentication, environment-scoped RBAC, CSRF protection, and production approval policies.
 - Add deterministic percentage rollouts, targeting rules, reusable segments, and scheduled changes.
-- Implement typed environment comparison, promotion, and rollback.
+- Implement typed environment comparison, promotion, and bulk rollback.
 - Add a required change reason or ticket reference and external immutable audit export.
 - Build an OpenFeature-compatible provider with cached snapshots, streaming updates, polling fallback, and last-known-good behavior.
 - Add bounded evaluation metrics and tracing without leaking sensitive context.

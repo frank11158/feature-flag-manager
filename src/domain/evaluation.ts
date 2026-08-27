@@ -12,8 +12,8 @@ import {
 } from "./value-validation.js";
 
 export type EvaluationReason =
-  | "TENANT_OVERRIDE"
-  | "TEAM_OVERRIDE"
+  | "CLUSTER_OVERRIDE"
+  | "REGION_OVERRIDE"
   | "ENVIRONMENT_CONFIG"
   | "DISABLED"
   | "CONFIG_NOT_FOUND"
@@ -21,8 +21,8 @@ export type EvaluationReason =
   | "EVALUATION_ERROR";
 
 export type MatchedScope = Omit<ConfigPath, "configKey"> & {
-  team?: string;
-  tenant?: string;
+  region?: string;
+  cluster?: string;
 };
 
 export interface EvaluationDetails {
@@ -42,8 +42,8 @@ export interface EvaluationDetails {
 
 export interface EvaluateConfigInput {
   definition: ConfigDefinition | null | undefined;
-  teamOverride?: ConfigOverride | null;
-  tenantOverride?: ConfigOverride | null;
+  regionOverride?: ConfigOverride | null;
+  clusterOverride?: ConfigOverride | null;
 }
 
 type SelectedRecord = {
@@ -70,29 +70,29 @@ function selectedScope(
   selected: SelectedRecord,
 ): MatchedScope {
   const scope = baseScope(definition);
-  if (selected.sourceReason === "TENANT_OVERRIDE") {
-    scope.tenant = selected.scopeKey;
-  } else if (selected.sourceReason === "TEAM_OVERRIDE") {
-    scope.team = selected.scopeKey;
+  if (selected.sourceReason === "CLUSTER_OVERRIDE") {
+    scope.cluster = selected.scopeKey;
+  } else if (selected.sourceReason === "REGION_OVERRIDE") {
+    scope.region = selected.scopeKey;
   }
   return scope;
 }
 
 function selectRecord({
   definition,
-  tenantOverride,
-  teamOverride,
+  clusterOverride,
+  regionOverride,
 }: EvaluateConfigInput & { definition: ConfigDefinition }): SelectedRecord {
-  if (tenantOverride != null) {
+  if (clusterOverride != null) {
     return {
-      ...tenantOverride,
-      sourceReason: "TENANT_OVERRIDE",
+      ...clusterOverride,
+      sourceReason: "CLUSTER_OVERRIDE",
     };
   }
-  if (teamOverride != null) {
+  if (regionOverride != null) {
     return {
-      ...teamOverride,
-      sourceReason: "TEAM_OVERRIDE",
+      ...regionOverride,
+      sourceReason: "REGION_OVERRIDE",
     };
   }
   return {

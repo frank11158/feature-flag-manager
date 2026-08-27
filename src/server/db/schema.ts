@@ -101,7 +101,7 @@ export const configOverrides = sqliteTable(
   (table) => [
     uniqueIndex("config_overrides_scope_uq").on(table.configId, table.scopeType, table.scopeKey),
     index("config_overrides_lookup_idx").on(table.configId, table.scopeType, table.scopeKey),
-    check("config_overrides_scope_type_ck", sql`${table.scopeType} in ('team','tenant')`),
+    check("config_overrides_scope_type_ck", sql`${table.scopeType} in ('region','cluster')`),
     check("config_overrides_scope_key_ck", sql`length(trim(${table.scopeKey})) > 0`),
     check("config_overrides_version_ck", sql`${table.version} >= 1`),
   ],

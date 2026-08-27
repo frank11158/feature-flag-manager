@@ -34,7 +34,7 @@ function displayValue(value: ConfigValue | null, reason: EvaluationReason): stri
 }
 
 function sourceLabel(reason: EvaluationReason): string {
-  return ({ TENANT_OVERRIDE: "Tenant override", TEAM_OVERRIDE: "Team override", ENVIRONMENT_CONFIG: "Environment config",
+  return ({ CLUSTER_OVERRIDE: "Cluster override", REGION_OVERRIDE: "Region override", ENVIRONMENT_CONFIG: "Environment config",
     DISABLED: "Off value", CONFIG_NOT_FOUND: "Not found", TYPE_MISMATCH: "Safe fallback", EVALUATION_ERROR: "Evaluation error" })[reason];
 }
 
@@ -101,7 +101,7 @@ export function App() {
         {services.status === "loading" && <LoadingState label="Loading services…" />}
         {services.status === "error" && <ErrorState message={services.error ?? "Unknown error"} retry={services.retry} />}
         {services.status === "success" && services.data.length === 0 && <p className="empty-compact">No services in this environment.</p>}
-        {services.data.length > 0 && <nav aria-label="Services"><ul className="service-list">{services.data.map((item) => <li key={item.id}><button type="button" className={item.id === serviceId ? "service-button selected" : "service-button"} aria-current={item.id === serviceId ? "page" : undefined} onClick={() => { setServiceId(item.id); setGroupId(null); }}><span className="service-avatar" aria-hidden="true">{item.name.slice(0, 1)}</span><span><strong>{item.name}</strong><small>{item.ownerTeam}</small></span></button></li>)}</ul></nav>}
+        {services.data.length > 0 && <nav aria-label="Services"><ul className="service-list">{services.data.map((item) => <li key={item.id}><button type="button" className={item.id === serviceId ? "service-button selected" : "service-button"} aria-current={item.id === serviceId ? "page" : undefined} onClick={() => { if (item.id !== serviceId) { setServiceId(item.id); setGroupId(null); } }}><span className="service-avatar" aria-hidden="true">{item.name.slice(0, 1)}</span><span><strong>{item.name}</strong><small>{item.ownerTeam}</small></span></button></li>)}</ul></nav>}
       </aside>
 
       <main id="main-content" className="content" tabIndex={-1}>

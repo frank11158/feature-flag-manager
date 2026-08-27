@@ -31,40 +31,40 @@ function override(
 }
 
 describe("evaluateConfig precedence and details", () => {
-  it("selects a tenant override before a team override", () => {
+  it("selects a cluster override before a region override", () => {
     const result = evaluateConfig({
       definition: definition(),
-      teamOverride: override("payments", "team", { revision: 5 }),
-      tenantOverride: override("acme", "tenant", { revision: 7 }),
+      regionOverride: override("south-central", "region", { revision: 5 }),
+      clusterOverride: override("south-central-a", "cluster", { revision: 7 }),
     });
 
     expect(result).toEqual({
       configKey: "checkout-layout",
       path: "production/checkout-service/release-flags/checkout-layout",
       enabled: true,
-      value: "tenant",
+      value: "cluster",
       type: "string",
-      reason: "TENANT_OVERRIDE",
+      reason: "CLUSTER_OVERRIDE",
       matchedScope: {
         environment: "production",
         service: "checkout-service",
         configGroup: "release-flags",
-        tenant: "acme",
+        cluster: "south-central-a",
       },
       revision: 7,
     });
   });
 
-  it("selects a team override before the environment definition", () => {
+  it("selects a region override before the environment definition", () => {
     const result = evaluateConfig({
       definition: definition(),
-      teamOverride: override("payments", "team", { revision: 5 }),
+      regionOverride: override("south-central", "region", { revision: 5 }),
     });
 
     expect(result).toMatchObject({
-      value: "team",
-      reason: "TEAM_OVERRIDE",
-      matchedScope: { team: "payments" },
+      value: "region",
+      reason: "REGION_OVERRIDE",
+      matchedScope: { region: "south-central" },
       revision: 5,
     });
   });
@@ -86,8 +86,8 @@ describe("evaluateConfig precedence and details", () => {
     expect(
       evaluateConfig({
         definition: definition(),
-        tenantOverride: null,
-        teamOverride: null,
+        clusterOverride: null,
+        regionOverride: null,
       }),
     ).toMatchObject(expected);
   });
@@ -111,12 +111,12 @@ describe("evaluateConfig enablement", () => {
     expect(
       evaluateConfig({
         definition: definition({ enabled: false }),
-        teamOverride: override("payments", "team-enabled"),
+        regionOverride: override("south-central", "region-enabled"),
       }),
     ).toMatchObject({
       enabled: true,
-      value: "team-enabled",
-      reason: "TEAM_OVERRIDE",
+      value: "region-enabled",
+      reason: "REGION_OVERRIDE",
     });
   });
 
@@ -131,11 +131,11 @@ describe("evaluateConfig enablement", () => {
     });
   });
 
-  it("stops on a disabled tenant override and retains its scope and revision", () => {
+  it("stops on a disabled cluster override and retains its scope and revision", () => {
     const result = evaluateConfig({
       definition: definition(),
-      teamOverride: override("payments", "team"),
-      tenantOverride: override("acme", "ignored", {
+      regionOverride: override("south-central", "region"),
+      clusterOverride: override("south-central-a", "ignored", {
         enabled: false,
         revision: 9,
       }),
@@ -145,7 +145,7 @@ describe("evaluateConfig enablement", () => {
       enabled: false,
       value: "off",
       reason: "DISABLED",
-      matchedScope: { tenant: "acme" },
+      matchedScope: { cluster: "south-central-a" },
       revision: 9,
     });
   });
@@ -154,7 +154,7 @@ describe("evaluateConfig enablement", () => {
     expect(
       evaluateConfig({
         definition: definition(),
-        tenantOverride: override("acme", 123, { enabled: false }),
+        clusterOverride: override("south-central-a", 123, { enabled: false }),
       }),
     ).toMatchObject({ reason: "DISABLED", value: "off" });
   });
@@ -169,13 +169,13 @@ describe("evaluateConfig preserves falsy values", () => {
   ] as const)("preserves an explicit %s override", (valueType, value, offValue) => {
     const result = evaluateConfig({
       definition: definition({ valueType, value: offValue, offValue }),
-      tenantOverride: override("acme", value),
+      clusterOverride: override("south-central-a", value),
     });
 
     expect(result).toMatchObject({
       enabled: true,
       value,
-      reason: "TENANT_OVERRIDE",
+      reason: "CLUSTER_OVERRIDE",
     });
   });
 });
@@ -196,7 +196,7 @@ describe("evaluateConfig stored-value safety", () => {
     expect(
       evaluateConfig({
         definition: definition(),
-        tenantOverride: unreadableOverride,
+        clusterOverride: unreadableOverride,
       }),
     ).toMatchObject({
       enabled: false,
@@ -209,7 +209,7 @@ describe("evaluateConfig stored-value safety", () => {
   it("returns a validated off value and TYPE_MISMATCH for an invalid selected value", () => {
     const result = evaluateConfig({
       definition: definition({ valueType: "integer", value: 10, offValue: 0 }),
-      tenantOverride: override("acme", 2.5, { revision: 8 }),
+      clusterOverride: override("south-central-a", 2.5, { revision: 8 }),
     });
 
     expect(result).toMatchObject({
@@ -217,7 +217,7 @@ describe("evaluateConfig stored-value safety", () => {
       value: 0,
       type: "integer",
       reason: "TYPE_MISMATCH",
-      matchedScope: { tenant: "acme" },
+      matchedScope: { cluster: "south-central-a" },
       revision: 8,
       error: { code: "FRACTIONAL_INTEGER" },
     });

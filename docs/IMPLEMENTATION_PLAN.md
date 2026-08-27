@@ -1,6 +1,6 @@
 # Feature Flag Manager Implementation Plan
 
-> **Project status:** The MVP described here is implemented. This document is preserved as the original planning artifact; the finished application uses React + Vite + Express rather than the initially proposed Next.js stack. See the repository README for the authoritative setup, feature, and verification instructions.
+> **Project status:** The MVP described here is implemented. This document is preserved as the original planning artifact; the finished application uses React + Vite + Express rather than the initially proposed Next.js stack. The shipped targeting model now uses deployment overrides (`cluster → region → environment`) instead of the original customer-oriented tenant/team example, and supports audited base-config reverts. See the repository README for the authoritative setup, feature, API, and verification instructions.
 
 ## 1. Purpose
 

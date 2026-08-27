@@ -111,7 +111,7 @@ describe("feature flag API", () => {
     expect((await request(app).post(`/api/config-groups/${developmentGroupId}/configs`).send({ ...createBody("extra"), surprise: true })).status).toBe(400);
 
     const config = await createConfig("scope-test");
-    const invalidScope = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "team", scopeKey: "Bad Scope", enabled: true, value: true, expectedConfigVersion: 1, expectedOverrideVersion: null });
+    const invalidScope = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "region", scopeKey: "Bad Scope", enabled: true, value: true, expectedConfigVersion: 1, expectedOverrideVersion: null });
     expect(invalidScope.status).toBe(400);
   });
 
@@ -138,29 +138,47 @@ describe("feature flag API", () => {
     expect(revisions.body.data.revisions[0]).toMatchObject({ revision: 2, action: "CONFIG_DISABLED", requestId: "update-2" });
   });
 
-  it("creates exact-scope overrides, evaluates precedence, and deletes only owned overrides", async () => {
+  it("reads revision history and reverts a config as a new audited version", async () => {
+    const config = await createConfig("revertible");
+    const changed = await request(app).patch(`/api/configs/${config.id}`).send({ expectedVersion: 1, enabled: false, value: false });
+    expect(changed.status).toBe(200);
+    const reverted = await request(app).post(`/api/configs/${config.id}/revert`).set("X-Request-Id", "revert-request").send({ targetRevision: 1, expectedVersion: 2 });
+    expect(reverted.status).toBe(200);
+    expect(reverted.body.data).toMatchObject({ enabled: true, value: true, version: 3 });
+    const history = await request(app).get(`/api/configs/${config.id}/revisions`);
+    expect(history.body.data.revisions[0]).toMatchObject({ action: "CONFIG_REVERTED", revision: 3, requestId: "revert-request", scope: { type: "revert", targetRevision: 1 } });
+    expect((await request(app).post(`/api/configs/${config.id}/revert`).send({ targetRevision: 1, expectedVersion: 2 })).status).toBe(409);
+    expect((await request(app).post(`/api/configs/${config.id}/revert`).send({ targetRevision: 99, expectedVersion: 3 })).status).toBe(404);
+
+    const production = await request(app).post(`/api/config-groups/${productionGroupId}/configs`).set("X-Confirm-Production", "true").send(createBody("prod-revert"));
+    expect((await request(app).post(`/api/configs/${production.body.data.id}/revert`).send({ targetRevision: 1, expectedVersion: 1 })).status).toBe(400);
+    expect((await request(app).post(`/api/configs/${production.body.data.id}/revert`).set("X-Confirm-Production", "true").send({ targetRevision: 1, expectedVersion: 1 })).status).toBe(200);
+    expect(logger.entries).toContainEqual(expect.objectContaining({ event: "config.reverted", configId: config.id, targetRevision: 1, version: 3 }));
+  });
+
+  it("creates deployment overrides, evaluates cluster precedence, and deletes only owned overrides", async () => {
     const config = await createConfig("precedence");
-    const team = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "team", scopeKey: "platform", enabled: true, value: false, expectedConfigVersion: 1, expectedOverrideVersion: null });
-    expect(team.status).toBe(201);
-    expect(team.body.data.config.version).toBe(2);
-    const tenant = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "tenant", scopeKey: "acme", enabled: true, value: true, expectedConfigVersion: 2, expectedOverrideVersion: null });
-    expect(tenant.status).toBe(201);
-    const evaluation = await request(app).post("/api/evaluations").send({ configId: config.id, team: "platform", tenant: "acme" });
-    expect(evaluation.body.data).toMatchObject({ reason: "TENANT_OVERRIDE", value: true, matchedScope: { tenant: "acme" } });
-    const teamOnly = await request(app).post("/api/evaluations").send({ configId: config.id, team: "platform", tenant: "other" });
-    expect(teamOnly.body.data).toMatchObject({ reason: "TEAM_OVERRIDE", value: false });
+    const region = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "region", scopeKey: "south-central", enabled: true, value: false, expectedConfigVersion: 1, expectedOverrideVersion: null });
+    expect(region.status).toBe(201);
+    expect(region.body.data.config.version).toBe(2);
+    const cluster = await request(app).put(`/api/configs/${config.id}/overrides`).send({ scopeType: "cluster", scopeKey: "south-central-a", enabled: true, value: true, expectedConfigVersion: 2, expectedOverrideVersion: null });
+    expect(cluster.status).toBe(201);
+    const evaluation = await request(app).post("/api/evaluations").send({ configId: config.id, region: "south-central", cluster: "south-central-a" });
+    expect(evaluation.body.data).toMatchObject({ reason: "CLUSTER_OVERRIDE", value: true, matchedScope: { cluster: "south-central-a" } });
+    const regionOnly = await request(app).post("/api/evaluations").send({ configId: config.id, region: "south-central", cluster: "other" });
+    expect(regionOnly.body.data).toMatchObject({ reason: "REGION_OVERRIDE", value: false });
 
     const other = await createConfig("other-config");
-    const wrongOwner = await request(app).delete(`/api/configs/${other.id}/overrides/${tenant.body.data.override.id}?expectedConfigVersion=1&expectedOverrideVersion=1`);
+    const wrongOwner = await request(app).delete(`/api/configs/${other.id}/overrides/${cluster.body.data.override.id}?expectedConfigVersion=1&expectedOverrideVersion=1`);
     expect(wrongOwner.status).toBe(404);
-    const removed = await request(app).delete(`/api/configs/${config.id}/overrides/${tenant.body.data.override.id}?expectedConfigVersion=3&expectedOverrideVersion=1`);
+    const removed = await request(app).delete(`/api/configs/${config.id}/overrides/${cluster.body.data.override.id}?expectedConfigVersion=3&expectedOverrideVersion=1`);
     expect(removed.status).toBe(200);
     expect(removed.body.data.config.version).toBe(4);
     const path = "development/checkout-service/release-flags/precedence";
     expect(logger.entries).toEqual(expect.arrayContaining([
-      expect.objectContaining({ event: "override.updated", configId: config.id, path, scopeType: "team" }),
-      expect.objectContaining({ event: "override.updated", configId: config.id, path, scopeType: "tenant" }),
-      expect.objectContaining({ event: "override.deleted", configId: config.id, path, scopeType: "tenant" }),
+      expect.objectContaining({ event: "override.updated", configId: config.id, path, scopeType: "region" }),
+      expect.objectContaining({ event: "override.updated", configId: config.id, path, scopeType: "cluster" }),
+      expect.objectContaining({ event: "override.deleted", configId: config.id, path, scopeType: "cluster" }),
     ]));
     const revisions = await request(app).get(`/api/configs/${config.id}/revisions`);
     expect(revisions.body.data.revisions.slice(0, 3)).toEqual([
@@ -195,13 +213,13 @@ describe("feature flag API", () => {
 
     const overrideFallback = await createConfig("safe-override-fallback");
     const override = await request(app).put(`/api/configs/${overrideFallback.id}/overrides`).send({
-      scopeType: "tenant", scopeKey: "corrupt-tenant", enabled: true, value: true,
+      scopeType: "cluster", scopeKey: "corrupt-cluster", enabled: true, value: true,
       expectedConfigVersion: 1, expectedOverrideVersion: null,
     });
     database.$client.prepare("UPDATE config_overrides SET value_json = ? WHERE id = ?")
       .run("not-json", override.body.data.override.id);
     const overrideEvaluation = await request(app).post("/api/evaluations")
-      .send({ configId: overrideFallback.id, tenant: "corrupt-tenant" });
+      .send({ configId: overrideFallback.id, cluster: "corrupt-cluster" });
     expect(overrideEvaluation.status).toBe(200);
     expect(overrideEvaluation.body.data).toMatchObject({ enabled: false, value: false, reason: "TYPE_MISMATCH" });
   });

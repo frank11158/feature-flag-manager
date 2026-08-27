@@ -49,11 +49,12 @@ export const updateConfigSchema = z.object({
 }).strict().refine((body) => Object.keys(body).some((key) => key !== "expectedVersion"), { message: "At least one change is required." });
 
 export const putOverrideSchema = z.object({
-  scopeType: z.enum(["team", "tenant"]), scopeKey: machineKeySchema, enabled: z.boolean(), value: z.unknown(),
+  scopeType: z.enum(["region", "cluster"]), scopeKey: machineKeySchema, enabled: z.boolean(), value: z.unknown(),
   expectedConfigVersion: versionSchema, expectedOverrideVersion: versionSchema.nullable(),
 }).strict();
 
-export const evaluateSchema = z.object({ configId: idSchema, team: machineKeySchema.optional(), tenant: machineKeySchema.optional() }).strict();
+export const evaluateSchema = z.object({ configId: idSchema, region: machineKeySchema.optional(), cluster: machineKeySchema.optional() }).strict();
+export const revertConfigSchema = z.object({ targetRevision: versionSchema, expectedVersion: versionSchema }).strict();
 export const listConfigsQuerySchema = z.object({ q: z.string().trim().max(100).optional(), type: valueTypeSchema.optional(), enabled: z.enum(["true", "false"]).optional(), status: z.enum(["active", "archived"]).default("active") }).strict();
 export const revisionQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), beforeRevision: z.coerce.number().int().positive().optional() }).strict();
 export const deleteOverrideQuerySchema = z.object({ expectedConfigVersion: z.coerce.number().int().positive(), expectedOverrideVersion: z.coerce.number().int().positive() }).strict();

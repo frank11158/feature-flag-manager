@@ -26,7 +26,7 @@ export interface ConfigRecord {
   valueType: ConfigValueType; enabled: boolean; value: ConfigValue; offValue: ConfigValue;
   ownerTeam: string; tags: string[]; status: "active" | "archived"; version: number; createdAt: string; updatedAt: string;
 }
-export type OverrideScope = "team" | "tenant";
+export type OverrideScope = "region" | "cluster";
 export interface OverrideRecord {
   id: string; configId: string; scopeType: OverrideScope; scopeKey: string; enabled: boolean;
   value: ConfigValue; version: number; createdAt: string; updatedAt: string;
@@ -132,6 +132,30 @@ export interface UpdateConfigInput {
 }
 export interface PutOverrideInput {
   scopeType: OverrideScope; scopeKey: string; enabled: boolean; value: unknown; expectedVersion?: number; expectedConfigVersion?: number;
+}
+
+function configFromSnapshot(snapshot: unknown, valueType: ConfigValueType): Omit<UpdateConfigInput, "expectedVersion"> {
+  if (!snapshot || typeof snapshot !== "object" || !("config" in snapshot) || !snapshot.config || typeof snapshot.config !== "object") {
+    throw new RepositoryError("CORRUPT_DATA", "Stored revision snapshot is invalid.");
+  }
+  const source = snapshot.config as Record<string, unknown>;
+  const readValue = (camel: string, snake: string): ConfigValue => camel in source
+    ? source[camel] as ConfigValue
+    : deserializeValue(valueType, String(source[snake]));
+  const readText = (camel: string, snake: string): string => String(source[camel] ?? source[snake] ?? "");
+  const rawTags = source.tags ?? source.tags_json;
+  const tags = Array.isArray(rawTags) ? rawTags.map(String) : deserializeTags(String(rawTags ?? "[]"));
+  const rawEnabled = source.enabled;
+  return {
+    name: requiredText(readText("name", "name"), "name"),
+    description: readText("description", "description"),
+    enabled: rawEnabled === true || rawEnabled === 1,
+    value: readValue("value", "value_json"),
+    offValue: readValue("offValue", "off_value_json"),
+    ownerTeam: requiredText(readText("ownerTeam", "owner_team"), "ownerTeam"),
+    tags,
+    status: readText("status", "status") as "active" | "archived",
+  };
 }
 
 export function createRepositories(database: AppDatabase) {
@@ -248,7 +272,7 @@ export function createRepositories(database: AppDatabase) {
           return client.transaction(() => {
             const parent = mustConfig(configId); const beforeState = state(parent); const key = requiredText(input.scopeKey, "scopeKey");
             if (input.expectedConfigVersion !== undefined && input.expectedConfigVersion !== parent.version) throw new RepositoryError("STALE_VERSION", `Expected config version ${input.expectedConfigVersion}, found ${parent.version}.`);
-            if (input.scopeType !== "team" && input.scopeType !== "tenant") throw new RepositoryError("VALIDATION", "scopeType must be team or tenant.");
+            if (input.scopeType !== "region" && input.scopeType !== "cluster") throw new RepositoryError("VALIDATION", "scopeType must be region or cluster.");
             const existingRow = one("SELECT * FROM config_overrides WHERE config_id=? AND scope_type=? AND scope_key=?", configId, input.scopeType, key);
             if (existingRow) {
               const existing = override(existingRow, parent.valueType);
@@ -280,13 +304,33 @@ export function createRepositories(database: AppDatabase) {
     revisions: {
       list: (configId: string): RevisionRecord[] => all("SELECT * FROM config_revisions WHERE config_id=? ORDER BY revision DESC", configId).map(revision),
     },
-    getConfigForEvaluation: (configId: string, teamKey?: string, tenantKey?: string) => {
+    revertConfig: (configId: string, targetRevision: number, expectedVersion: number, context: MutationContext): ConfigRecord => {
+      try {
+        return client.transaction(() => {
+          const before = mustConfig(configId);
+          if (before.version !== expectedVersion) throw new RepositoryError("STALE_VERSION", `Expected version ${expectedVersion}, found ${before.version}.`);
+          const targetRow = one("SELECT * FROM config_revisions WHERE config_id=? AND revision=?", configId, targetRevision);
+          if (!targetRow) throw new RepositoryError("NOT_FOUND", `Revision ${targetRevision} was not found.`);
+          const target = revision(targetRow);
+          const restored = configFromSnapshot(target.after, before.valueType);
+          if (restored.status !== "active" && restored.status !== "archived") throw new RepositoryError("CORRUPT_DATA", "Stored revision snapshot is invalid.");
+          const beforeState = state(before);
+          const changed = client.prepare("UPDATE configs SET name=?, description=?, enabled=?, value_json=?, off_value_json=?, owner_team=?, tags_json=?, status=?, version=version+1, updated_at=? WHERE id=? AND version=?")
+            .run(restored.name, restored.description, restored.enabled ? 1 : 0, serializeValue(before.valueType, restored.value), serializeValue(before.valueType, restored.offValue), restored.ownerTeam, serializeTags(restored.tags ?? []), restored.status, now(), configId, before.version);
+          if (changed.changes !== 1) throw new RepositoryError("STALE_VERSION", "The config was changed concurrently.");
+          const updated = mustConfig(configId);
+          appendRevision(updated, "CONFIG_REVERTED", context, beforeState, { type: "revert", targetRevision });
+          return updated;
+        })();
+      } catch (error) { return wrapError(error); }
+    },
+    getConfigForEvaluation: (configId: string, regionKey?: string, clusterKey?: string) => {
       const parentRow = one("SELECT * FROM configs WHERE id = ?", configId);
       if (!parentRow) return null;
       const parent = configForEvaluation(parentRow);
       const findOverride = (scopeType: OverrideScope, scopeKey?: string) => scopeKey ? one("SELECT * FROM config_overrides WHERE config_id=? AND scope_type=? AND scope_key=?", configId, scopeType, scopeKey) : undefined;
-      const team = findOverride("team", teamKey); const tenant = findOverride("tenant", tenantKey);
-      return { config: parent, teamOverride: team ? overrideForEvaluation(team) : null, tenantOverride: tenant ? overrideForEvaluation(tenant) : null };
+      const region = findOverride("region", regionKey); const cluster = findOverride("cluster", clusterKey);
+      return { config: parent, regionOverride: region ? overrideForEvaluation(region) : null, clusterOverride: cluster ? overrideForEvaluation(cluster) : null };
     },
   };
 }

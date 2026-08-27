@@ -25,9 +25,9 @@ export class ApiService {
     return { path: this.path(config), valueType: config.valueType, enabled: config.enabled, value: config.value, offValue: config.offValue, revision: config.version };
   }
 
-  evaluation(config: ConfigRecord, team?: OverrideRecord | null, tenant?: OverrideRecord | null) {
+  evaluation(config: ConfigRecord, region?: OverrideRecord | null, cluster?: OverrideRecord | null) {
     const toOverride = (item?: OverrideRecord | null) => item ? ({ scopeKey: item.scopeKey, enabled: item.enabled, value: item.value, revision: item.version }) : null;
-    return evaluateConfig({ definition: this.definition(config), teamOverride: toOverride(team), tenantOverride: toOverride(tenant) });
+    return evaluateConfig({ definition: this.definition(config), regionOverride: toOverride(region), clusterOverride: toOverride(cluster) });
   }
 
   configDto(config: ConfigRecord, includeOverrides = false) {

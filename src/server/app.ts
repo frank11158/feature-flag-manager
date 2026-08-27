@@ -9,7 +9,7 @@ import { StoredValueError } from "./repositories/serialization.js";
 import { ApiService, ProductionConfirmationError, ValueInputError } from "./services/api-service.js";
 import {
   createConfigGroupSchema, createConfigSchema, deleteOverrideQuerySchema, evaluateSchema, idSchema, listConfigsQuerySchema,
-  putOverrideSchema, revisionQuerySchema, updateConfigSchema,
+  putOverrideSchema, revertConfigSchema, revisionQuerySchema, updateConfigSchema,
 } from "./api/schemas.js";
 
 type RequestWithId = Request & { requestId: string };
@@ -133,6 +133,17 @@ export function createApp({ database, logger = consoleLogger }: CreateAppOptions
     ok(response, { revisions, nextBeforeRevision });
   });
 
+  app.post("/api/configs/:configId/revert", (request, response) => {
+    const configId = params(request, "configId");
+    const current = service.repositories.configs.get(configId);
+    if (!current) throw new RepositoryError("NOT_FOUND", "Config was not found.");
+    service.ensureProductionConfirmed(current, confirmed(request));
+    const body = parse(revertConfigSchema, request.body);
+    const reverted = service.repositories.revertConfig(configId, body.targetRevision, body.expectedVersion, context(request));
+    logger.info({ event: "config.reverted", requestId: identified(request).requestId, configId, path: formatConfigPath(service.path(reverted)), targetRevision: body.targetRevision, version: reverted.version });
+    ok(response, service.configDto(reverted, true));
+  });
+
   app.put("/api/configs/:configId/overrides", (request, response) => {
     const configId = params(request, "configId");
     const config = service.repositories.configs.get(configId);
@@ -169,9 +180,9 @@ export function createApp({ database, logger = consoleLogger }: CreateAppOptions
 
   app.post("/api/evaluations", (request, response) => {
     const body = parse(evaluateSchema, request.body);
-    const loaded = service.repositories.getConfigForEvaluation(body.configId, body.team, body.tenant);
+    const loaded = service.repositories.getConfigForEvaluation(body.configId, body.region, body.cluster);
     if (!loaded) throw new RepositoryError("NOT_FOUND", "Config was not found.");
-    const evaluation = service.evaluation(loaded.config, loaded.teamOverride, loaded.tenantOverride);
+    const evaluation = service.evaluation(loaded.config, loaded.regionOverride, loaded.clusterOverride);
     if (evaluation.error) logger.error({ event: "evaluation.failed", requestId: identified(request).requestId, configId: body.configId, reason: evaluation.reason, errorCode: evaluation.error.code });
     ok(response, evaluation);
   });

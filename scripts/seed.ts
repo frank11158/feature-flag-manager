@@ -43,9 +43,9 @@ export function seedDatabase(database: AppDatabase): void {
       }
     }
     const seededOverrides = [
-      ["override-checkout-team", "env-production-new-checkout-enabled", "team", "checkout", 0, false],
-      ["override-acme-tenant", "env-production-new-checkout-enabled", "tenant", "acme", 1, true],
-      ["override-beta-tenant", "env-production-checkout-layout", "tenant", "beta-corp", 1, "spacious"],
+      ["override-checkout-team", "env-production-new-checkout-enabled", "region", "south-central", 0, false],
+      ["override-acme-tenant", "env-production-new-checkout-enabled", "cluster", "south-central-a", 1, true],
+      ["override-beta-tenant", "env-production-checkout-layout", "cluster", "canary-a", 1, "spacious"],
     ] as const;
     for (const [id, configId, scope, key, enabled, value] of seededOverrides) {
       const type = (client.prepare("SELECT value_type FROM configs WHERE id=?").get(configId) as { value_type: ConfigValueType }).value_type;
