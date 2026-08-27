@@ -140,7 +140,9 @@ td code { max-width: 190px; padding: 4px 7px; display: block; overflow: hidden; 
 .dialog-footer { padding: 14px 24px; display: flex; justify-content: flex-end; gap: 10px; background: #f7f9f6; border-top: 1px solid var(--line); }
 .text-button { padding: 4px 7px; color: var(--green); background: transparent; border: 0; border-radius: 4px; font-size: .75rem; font-weight: 750; text-decoration: underline; text-underline-offset: 3px; }
 .text-button.danger { color: #a3322b; }
-.detail-dialog { width: min(900px,calc(100% - 28px)); }
+.detail-dialog { width: min(900px,calc(100% - 28px)); display: flex; flex-direction: column; }
+.detail-dialog .dialog-header { flex: 0 0 auto; }
+.detail-dialog .dialog-body { min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
 .detail-header-actions, .form-actions { display: flex; align-items: center; gap: 9px; }
 .detail-body > section + section { margin-top: 28px; padding-top: 25px; border-top: 1px solid var(--line); }
 .section-heading { margin-bottom: 13px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
